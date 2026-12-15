@@ -1,3 +1,4 @@
+import BinderCore
 import Foundation
 
 /// iCloud Drive 등 사용자가 고른 파일을 NSFileCoordinator로 안전하게 읽고 씁니다.
@@ -69,6 +70,17 @@ enum Backups {
 
     static var folder: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Backups", isDirectory: true)
+    }
+
+    /// 가장 최근 날짜의 백업.
+    static func latest() -> MissionProgress? {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        return files
+            .filter { $0.lastPathComponent.hasPrefix("Missions-") && $0.pathExtension == "json" }
+            .sorted { $0.lastPathComponent > $1.lastPathComponent }
+            .lazy
+            .compactMap { (try? Data(contentsOf: $0)).flatMap { String(data: $0, encoding: .utf8) }.flatMap { try? MissionProgress.parse($0) } }
+            .first
     }
 
     static func save(_ raw: String, now: Date = Date()) {
