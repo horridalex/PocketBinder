@@ -35,8 +35,7 @@ struct MissionsView: View {
     @State private var selection = Set<String>()
     @State private var showingSetPicker = false
     @State private var showingFilePicker = false
-    @State private var export: ExportJob?
-    @State private var showingExporter = false
+    @State private var exporting = false
     @State private var confirmDevice = false
     @State private var confirmReload = false
     @State private var confirmAll: Bool?
@@ -94,32 +93,18 @@ struct MissionsView: View {
                 showingCloudSetup = false
             }
         }
-        .fileImporter(isPresented: $showingFilePicker, allowedContentTypes: [.json]) { result in
-            switch result {
-            case .success(let url): Task { await store.open(url) }
-            case .failure(let error): store.alert = "파일을 열지 못했습니다. (\(error.localizedDescription))"
-            }
+        .onChange(of: showingFilePicker) { show in
+            // 여러 곳에서 showingFilePicker = true로 요청하면 UIKit 선택 창을 띄웁니다.
+            guard show else { return }
+            showingFilePicker = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { openPicker() }
         }
         .alert("파일을 열지 못했습니다", isPresented: Binding(get: { store.alert != nil }, set: { if !$0 { store.alert = nil } })) {
             Button("다른 파일 고르기") { store.alert = nil; showingFilePicker = true }
-            Button("새 기록 파일 만들기") { store.alert = nil; startExport(.linkCopy) }
+            Button("새 기록 파일 만들기") { store.alert = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { startExport(.linkCopy) } }
             Button("닫기", role: .cancel) { store.alert = nil }
         } message: {
             Text(store.alert ?? "")
-        }
-        .fileExporter(isPresented: $showingExporter, document: export?.file, contentType: .json,
-                      defaultFilename: export?.filename) { result in
-            guard let job = export else { return }
-            export = nil
-            switch result {
-            case .success(let url):
-                switch job.kind {
-                case .linkCopy: Task { await store.linkExported(url, expected: job.file.text) }
-                case .copy: store.notice = "사본을 저장했습니다."
-                }
-            case .failure:
-                store.notice = "파일을 저장하지 않았습니다."
-            }
         }
         .confirmationDialog(confirmAllTitle(missions), isPresented: Binding(get: { confirmAll != nil }, set: { if !$0 { confirmAll = nil } }),
                             titleVisibility: .visible) {
@@ -234,7 +219,7 @@ struct MissionsView: View {
     }
 
     private func checkCloudSetup() {
-        guard store.needsCloudSetup, !showingCloudSetup, !showingExporter, !showingFilePicker, export == nil else { return }
+        guard store.needsCloudSetup, !showingCloudSetup, !exporting else { return }
         showingCloudSetup = true
     }
 
@@ -242,15 +227,33 @@ struct MissionsView: View {
         guard let choice = afterCloudSetup else { return }
         afterCloudSetup = nil
         switch choice {
-        case .create: startExport(.linkCopy)
-        case .open: showingFilePicker = true
+        case .create: DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { startExport(.linkCopy) }
+        case .open: DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { openPicker() }
         case .device: store.preferDevice()
         }
     }
 
+    private func openPicker() {
+        DocumentPicker.open { url in
+            guard let url else { return }
+            Task { await store.open(url) }
+        }
+    }
+
     private func startExport(_ kind: ExportJob.Kind) {
-        export = ExportJob(kind: kind, file: TextFile(text: store.snapshot()))
-        showingExporter = true
+        let job = ExportJob(kind: kind, file: TextFile(text: store.snapshot()))
+        exporting = true
+        DocumentPicker.export(job.file.text, filename: job.filename) { url in
+            exporting = false
+            guard let url else {
+                store.notice = "파일을 저장하지 않았습니다."
+                return
+            }
+            switch job.kind {
+            case .linkCopy: Task { await store.linkExported(url, expected: job.file.text) }
+            case .copy: store.notice = "사본을 저장했습니다."
+            }
+        }
     }
 }
 
