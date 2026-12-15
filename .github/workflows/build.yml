@@ -25,7 +25,8 @@ jobs:
         run: swift test
 
   app:
-    runs-on: macos-15
+    # arm64 macOS 러너가 붐벼 작업을 받지 못하는 일이 있어 Intel 러너에서 빌드합니다.
+    runs-on: macos-15-intel
     timeout-minutes: 30
     outputs:
       version: ${{ steps.package.outputs.version }}
