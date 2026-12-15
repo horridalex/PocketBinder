@@ -29,7 +29,8 @@ final class BinderStore: ObservableObject {
     @Published private(set) var location: Location?
     @Published private(set) var phase = Phase.connecting
     @Published var notice: String?
-    @Published private(set) var canUndoImport = false
+    /// 되돌릴 수 있는 마지막 일괄 작업의 이름 (가져오기, 일괄 추가·삭제).
+    @Published private(set) var undoTitle: String?
 
     private let defaults = UserDefaults.standard
     private static let collectionKey = "collection"
@@ -42,7 +43,7 @@ final class BinderStore: ObservableObject {
     private var pending = false
     private var writing = false
     private var reading = false
-    private var importBackup: CollectionData?
+    private var undoBackup: CollectionData?
 
     init() {
         let url = Bundle.main.url(forResource: "cards", withExtension: "json")
@@ -186,8 +187,8 @@ final class BinderStore: ObservableObject {
         self.catalog = catalog
         current = raw
         pending = false
-        importBackup = nil
-        canUndoImport = false
+        undoBackup = nil
+        undoTitle = nil
     }
 
     // MARK: - 편집
@@ -209,17 +210,53 @@ final class BinderStore: ObservableObject {
 
     func applyImport(_ review: ImportReview) {
         guard canEdit, !review.changes.isEmpty else { return }
-        let before = data
-        edit { $0 = review.applied(to: $0) }
-        importBackup = before
-        canUndoImport = true
+        bulk("가져오기") { $0 = review.applied(to: $0) }
     }
 
-    func undoImport() {
-        guard let backup = importBackup, canEdit else { return }
+    /// 선택한 카드마다 1장씩 추가합니다. 실제로 바뀐 카드 수를 돌려줍니다.
+    @discardableResult
+    func addOne(to ids: Set<String>) -> Int {
+        let targets = ids.filter { data.quantity($0) < CollectionData.maxQuantity }
+        guard !targets.isEmpty else { return 0 }
+        bulk("일괄 추가") { data in
+            for id in targets { data.bag[id] = data.quantity(id) + 1 }
+        }
+        notice = "\(targets.count)종에 1장씩 추가했습니다."
+        return targets.count
+    }
+
+    /// 선택한 카드의 보유 수량을 0장으로 만듭니다. 위시리스트는 그대로 둡니다.
+    @discardableResult
+    func removeAll(_ ids: Set<String>) -> Int {
+        let targets = ids.filter { data.quantity($0) > 0 }
+        guard !targets.isEmpty else { return 0 }
+        let total = targets.reduce(0) { $0 + data.quantity($1) }
+        bulk("일괄 삭제") { data in
+            for id in targets { data.bag[id] = 0 }
+        }
+        notice = "\(targets.count)종 \(total)장을 보유 목록에서 삭제했습니다."
+        return targets.count
+    }
+
+    func undoLast() {
+        guard let backup = undoBackup, canEdit else { return }
+        let title = undoTitle ?? "작업"
         edit { $0 = backup }
-        importBackup = nil
-        canUndoImport = false
+        undoBackup = nil
+        undoTitle = nil
+        notice = "\(title)를 되돌렸습니다."
+    }
+
+    /// 한 번에 저장되는 여러 카드 변경. 직전 상태를 남겨 되돌릴 수 있게 합니다.
+    private func bulk(_ title: String, _ body: (inout CollectionData) -> Void) {
+        guard canEdit else {
+            notice = "먼저 상단의 저장 상태를 확인하세요."
+            return
+        }
+        let before = data
+        edit(body)
+        undoBackup = before
+        undoTitle = title
     }
 
     private func edit(_ body: (inout CollectionData) -> Void) {

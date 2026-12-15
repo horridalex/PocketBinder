@@ -23,19 +23,65 @@ struct ContentView: View {
     @State private var showingExporter = false
     @State private var confirmDevice = false
     @State private var confirmReload = false
+    @State private var selecting = false
+    @State private var selection = Set<String>()
+    @State private var confirmRemove = false
 
     private let ticker = Timer.publish(every: 12, on: .main, in: .common).autoconnect()
 
     var body: some View {
+        let cards = query.apply(to: store.catalog, data: store.data)
+        let visible = Set(cards.map(\.id))
+        let chosen = selection.intersection(visible)
+
         NavigationStack {
-            BinderGrid(query: $query, entry: $entry, showingSets: $showingSets)
-                .navigationTitle("포켓 바인더")
-                .searchable(text: $query.text, prompt: "카드명 또는 번호 검색")
-                .toolbar {
-                    ToolbarItem(placement: .navigationBarLeading) { statusButton }
-                    ToolbarItem(placement: .navigationBarTrailing) { menu }
+            BinderGrid(cards: cards, query: $query, showingSets: $showingSets,
+                       selecting: selecting, selection: $selection) { card in
+                entry = EntryRequest(card: card, searchText: "")
+            }
+            .navigationTitle(selecting ? (chosen.isEmpty ? "카드 선택" : "\(chosen.count)종 선택됨") : "포켓 바인더")
+            .navigationBarTitleDisplayMode(selecting ? .inline : .automatic)
+            .searchable(text: $query.text, prompt: "카드명 또는 번호 검색")
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    if selecting {
+                        Button(chosen.count == visible.count && !visible.isEmpty ? "전체 해제" : "전체 선택") {
+                            selection = chosen.count == visible.count ? [] : visible
+                        }
+                        .disabled(visible.isEmpty)
+                    } else {
+                        statusButton
+                    }
                 }
-                .safeAreaInset(edge: .bottom) { addButton }
+                ToolbarItemGroup(placement: .navigationBarTrailing) {
+                    if selecting {
+                        Button("완료") { endSelection() }.fontWeight(.semibold)
+                    } else {
+                        Button("선택") { selecting = true }
+                            .disabled(!store.canEdit)
+                        menu
+                    }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if selecting { selectionBar(chosen) }
+            }
+        }
+        .onChange(of: query) { _ in
+            // 필터·검색이 바뀌면 화면에서 사라진 카드는 선택에서 뺍니다.
+            let ids = Set(query.apply(to: store.catalog, data: store.data).map(\.id))
+            selection.formIntersection(ids)
+        }
+        .onChange(of: store.canEdit) { canEdit in
+            if !canEdit { endSelection() }
+        }
+        .confirmationDialog("선택한 카드를 삭제할까요?", isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("\(ownedCount(chosen))종 \(ownedTotal(chosen))장 삭제", role: .destructive) {
+                Haptics.success()
+                store.removeAll(chosen)
+            }
+        } message: {
+            Text("보유 수량이 0장이 됩니다. 위시리스트는 그대로 남고, 메뉴에서 되돌릴 수 있습니다.")
         }
         .sheet(item: $entry) { request in
             CardEntrySheet(request: request)
@@ -139,11 +185,17 @@ struct ContentView: View {
                     .disabled(store.location == nil)
                 Button { startExport(.copy) } label: { Label("JSON 사본 저장…", systemImage: "doc.on.doc") }
                     .disabled(store.location == nil)
-                if store.canUndoImport {
-                    Button(role: .destructive) { store.undoImport() } label: {
-                        Label("마지막 가져오기 되돌리기", systemImage: "arrow.uturn.backward")
+                if let title = store.undoTitle {
+                    Button(role: .destructive) { store.undoLast() } label: {
+                        Label("마지막 \(title) 되돌리기", systemImage: "arrow.uturn.backward")
                     }
                 }
+            }
+            Section {
+                Button { entry = EntryRequest(card: nil, searchText: query.text) } label: {
+                    Label("도감에 없는 카드 추가…", systemImage: "plus.rectangle.on.rectangle")
+                }
+                .disabled(!store.canEdit)
             }
         } label: {
             Image(systemName: "ellipsis.circle")
@@ -151,20 +203,48 @@ struct ContentView: View {
         }
     }
 
-    private var addButton: some View {
-        Button {
-            entry = EntryRequest(card: nil, searchText: query.text)
-        } label: {
-            Label("카드 직접 추가", systemImage: "plus")
-                .font(.headline)
-                .frame(maxWidth: .infinity, minHeight: 50)
+    private func selectionBar(_ chosen: Set<String>) -> some View {
+        let addable = chosen.filter { store.data.quantity($0) < CollectionData.maxQuantity }.count
+        let owned = ownedCount(chosen)
+        return HStack(spacing: 12) {
+            Button {
+                Haptics.success()
+                store.addOne(to: chosen)
+            } label: {
+                Label("1장씩 추가", systemImage: "plus.circle.fill")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(addable == 0 || !store.canEdit)
+
+            Button(role: .destructive) {
+                confirmRemove = true
+            } label: {
+                Label("삭제", systemImage: "trash")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+            }
+            .buttonStyle(.bordered)
+            .disabled(owned == 0 || !store.canEdit)
         }
-        .buttonStyle(.borderedProminent)
         .buttonBorderShape(.roundedRectangle(radius: 14))
-        .disabled(!store.canEdit)
         .padding(.horizontal)
         .padding(.vertical, 8)
         .background(.bar)
+    }
+
+    private func ownedCount(_ ids: Set<String>) -> Int {
+        ids.filter { store.data.quantity($0) > 0 }.count
+    }
+
+    private func ownedTotal(_ ids: Set<String>) -> Int {
+        ids.reduce(0) { $0 + store.data.quantity($1) }
+    }
+
+    private func endSelection() {
+        selecting = false
+        selection = []
     }
 
     private func startExport(_ kind: ExportJob.Kind) {
@@ -178,20 +258,26 @@ struct ContentView: View {
 
 struct BinderGrid: View {
     @EnvironmentObject private var store: BinderStore
+    let cards: [Card]
     @Binding var query: CardQuery
-    @Binding var entry: EntryRequest?
     @Binding var showingSets: Bool
+    let selecting: Bool
+    @Binding var selection: Set<String>
+    let edit: (Card) -> Void
 
     private let columns = [GridItem(.adaptive(minimum: 150, maximum: 230), spacing: 12)]
 
     var body: some View {
-        let cards = query.apply(to: store.catalog, data: store.data)
         let stats = CollectionStats(cards: store.catalog.cards(in: query.set), data: store.data)
 
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14, pinnedViews: [.sectionHeaders]) {
                 if let notice = store.notice {
-                    NoticeBanner(text: notice) { store.notice = nil }
+                    NoticeBanner(text: notice, undoTitle: store.undoTitle) {
+                        store.undoLast()
+                    } close: {
+                        store.notice = nil
+                    }
                 }
                 StatsCard(stats: stats, setName: query.set, locationText: store.locationText) { showingSets = true }
 
@@ -203,7 +289,12 @@ struct BinderGrid: View {
                     } else {
                         LazyVGrid(columns: columns, spacing: 12) {
                             ForEach(cards) { card in
-                                CardCell(card: card) { entry = EntryRequest(card: card, searchText: "") }
+                                CardCell(card: card, selecting: selecting, selected: selection.contains(card.id)) {
+                                    edit(card)
+                                } toggle: {
+                                    Haptics.tap()
+                                    if selection.contains(card.id) { selection.remove(card.id) } else { selection.insert(card.id) }
+                                }
                             }
                         }
                     }
@@ -222,12 +313,18 @@ struct BinderGrid: View {
 
 struct NoticeBanner: View {
     let text: String
+    let undoTitle: String?
+    let undo: () -> Void
     let close: () -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "info.circle.fill").foregroundStyle(Color.binderAccent)
             Text(text).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
+            if undoTitle != nil {
+                Button("되돌리기", action: undo)
+                    .font(.subheadline.weight(.semibold))
+            }
             Button(action: close) { Image(systemName: "xmark").font(.footnote.weight(.bold)) }
                 .foregroundStyle(.secondary)
                 .accessibilityLabel("알림 닫기")
