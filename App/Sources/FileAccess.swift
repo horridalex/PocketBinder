@@ -55,7 +55,7 @@ enum FileAccess {
     }
 }
 
-/// 파일 앱 › 나의 iPhone › 포켓 바인더 › Backups 에 날짜별 백업을 남깁니다.
+/// 파일 앱 › 나의 iPhone › 포켓 바인더 › Backups 에 날짜별 미션 기록 백업을 남깁니다.
 enum Backups {
     static let keep = 14
 
@@ -70,10 +70,10 @@ enum Backups {
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.dateFormat = "yyyy-MM-dd"
-            let file = folder.appendingPathComponent("PocketBinder-\(formatter.string(from: now)).json")
+            let file = folder.appendingPathComponent("Missions-\(formatter.string(from: now)).json")
             try Data(raw.utf8).write(to: file, options: .atomic)
             let files = try manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-                .filter { $0.lastPathComponent.hasPrefix("PocketBinder-") && $0.pathExtension == "json" }
+                .filter { $0.lastPathComponent.hasPrefix("Missions-") && $0.pathExtension == "json" }
                 .sorted { $0.lastPathComponent > $1.lastPathComponent }
             for old in files.dropFirst(keep) { try? manager.removeItem(at: old) }
         } catch {

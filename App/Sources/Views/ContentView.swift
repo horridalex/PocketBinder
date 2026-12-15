@@ -1,93 +1,61 @@
 import BinderCore
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
-/// 카드 편집 시트를 여는 방법.
-struct EntryRequest: Identifiable {
-    let id = UUID()
-    /// nil이면 카드 검색부터 시작합니다.
-    let card: Card?
-    let searchText: String
-}
-
 struct ContentView: View {
-    @EnvironmentObject private var store: BinderStore
+    @EnvironmentObject private var store: MissionStore
     @Environment(\.scenePhase) private var scenePhase
 
-    @State private var query = CardQuery()
-    @State private var entry: EntryRequest?
-    @State private var showingImport = false
+    @State private var query = MissionQuery()
+    @State private var editMode = EditMode.inactive
+    @State private var selection = Set<String>()
     @State private var showingSets = false
     @State private var showingFilePicker = false
     @State private var export: ExportJob?
     @State private var showingExporter = false
     @State private var confirmDevice = false
     @State private var confirmReload = false
-    @State private var selecting = false
-    @State private var selection = Set<String>()
-    @State private var confirmRemove = false
 
     private let ticker = Timer.publish(every: 12, on: .main, in: .common).autoconnect()
 
+    private var selecting: Bool { editMode.isEditing }
+
     var body: some View {
-        let cards = query.apply(to: store.catalog, data: store.data)
-        let visible = Set(cards.map(\.id))
+        let missions = query.apply(to: store.catalog, progress: store.progress)
+        let visible = Set(missions.map(\.id))
         let chosen = selection.intersection(visible)
 
         NavigationStack {
-            BinderGrid(cards: cards, query: $query, showingSets: $showingSets,
-                       selecting: selecting, selection: $selection) { card in
-                entry = EntryRequest(card: card, searchText: "")
-            }
-            .navigationTitle(selecting ? (chosen.isEmpty ? "카드 선택" : "\(chosen.count)종 선택됨") : "포켓 바인더")
-            .navigationBarTitleDisplayMode(selecting ? .inline : .automatic)
-            .searchable(text: $query.text, prompt: "카드명 또는 번호 검색")
-            .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    if selecting {
-                        Button(chosen.count == visible.count && !visible.isEmpty ? "전체 해제" : "전체 선택") {
-                            selection = chosen.count == visible.count ? [] : visible
+            MissionList(missions: missions, query: $query, selection: $selection, showingSets: $showingSets)
+                .environment(\.editMode, $editMode)
+                .navigationTitle(selecting ? (chosen.isEmpty ? "미션 선택" : "\(chosen.count)개 선택됨") : "미션 체크")
+                .navigationBarTitleDisplayMode(selecting ? .inline : .automatic)
+                .searchable(text: $query.text, prompt: "미션·카드·보상 검색 (영어)")
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarLeading) {
+                        if selecting {
+                            Button(chosen.count == visible.count && !visible.isEmpty ? "전체 해제" : "전체 선택") {
+                                selection = chosen.count == visible.count ? [] : visible
+                            }
+                            .disabled(visible.isEmpty)
+                        } else {
+                            statusButton
                         }
-                        .disabled(visible.isEmpty)
-                    } else {
-                        statusButton
+                    }
+                    ToolbarItemGroup(placement: .navigationBarTrailing) {
+                        if selecting {
+                            Button("완료") { endSelection() }.fontWeight(.semibold)
+                        } else {
+                            Button("선택") { withAnimation { editMode = .active } }
+                                .disabled(!store.canEdit)
+                            menu
+                        }
                     }
                 }
-                ToolbarItemGroup(placement: .navigationBarTrailing) {
-                    if selecting {
-                        Button("완료") { endSelection() }.fontWeight(.semibold)
-                    } else {
-                        Button("선택") { selecting = true }
-                            .disabled(!store.canEdit)
-                        menu
-                    }
+                .safeAreaInset(edge: .bottom) {
+                    if selecting { selectionBar(chosen) }
                 }
-            }
-            .safeAreaInset(edge: .bottom) {
-                if selecting { selectionBar(chosen) }
-            }
-        }
-        .onChange(of: query) { _ in
-            // 필터·검색이 바뀌면 화면에서 사라진 카드는 선택에서 뺍니다.
-            let ids = Set(query.apply(to: store.catalog, data: store.data).map(\.id))
-            selection.formIntersection(ids)
-        }
-        .onChange(of: store.canEdit) { canEdit in
-            if !canEdit { endSelection() }
-        }
-        .confirmationDialog("선택한 카드를 삭제할까요?", isPresented: $confirmRemove, titleVisibility: .visible) {
-            Button("\(ownedCount(chosen))종 \(ownedTotal(chosen))장 삭제", role: .destructive) {
-                Haptics.success()
-                store.removeAll(chosen)
-            }
-        } message: {
-            Text("보유 수량이 0장이 됩니다. 위시리스트는 그대로 남고, 메뉴에서 되돌릴 수 있습니다.")
-        }
-        .sheet(item: $entry) { request in
-            CardEntrySheet(request: request)
-        }
-        .sheet(isPresented: $showingImport) {
-            ImportSheet { query.filter = .owned; query.set = nil; query.text = "" }
         }
         .sheet(isPresented: $showingSets) {
             SetProgressSheet(selection: $query.set)
@@ -96,7 +64,7 @@ struct ContentView: View {
             guard case .success(let url) = result else { return }
             Task { await store.open(url) }
         }
-        .fileExporter(isPresented: $showingExporter, document: export?.file, contentType: export?.contentType ?? .json,
+        .fileExporter(isPresented: $showingExporter, document: export?.file, contentType: .json,
                       defaultFilename: export?.filename) { result in
             guard let job = export else { return }
             export = nil
@@ -105,7 +73,6 @@ struct ContentView: View {
                 switch job.kind {
                 case .linkCopy: Task { await store.linkExported(url, expected: job.file.text) }
                 case .copy: store.notice = "사본을 저장했습니다."
-                case .csv: store.notice = "CSV를 저장했습니다."
                 }
             case .failure:
                 store.notice = "파일을 저장하지 않았습니다."
@@ -114,13 +81,21 @@ struct ContentView: View {
         .confirmationDialog("이 기기에만 저장할까요?", isPresented: $confirmDevice, titleVisibility: .visible) {
             Button("기기 보관함 사용") { store.useDevice() }
         } message: {
-            Text("연결한 파일과의 동기화를 끝내고, 이 기기에 따로 저장된 데이터를 불러옵니다. 연결했던 파일은 그대로 남습니다.")
+            Text("연결한 파일과의 동기화를 끝내고, 이 기기에 따로 저장된 기록을 불러옵니다. 연결했던 파일은 그대로 남습니다.")
         }
         .confirmationDialog("파일을 다시 읽을까요?", isPresented: $confirmReload, titleVisibility: .visible) {
             Button("이 기기 변경 버리고 다시 읽기", role: .destructive) { Task { await store.discardAndReload() } }
             Button("사본 먼저 저장") { startExport(.copy) }
         } message: {
             Text("저장되지 않은 이 기기의 변경은 사라집니다.")
+        }
+        .onChange(of: query) { _ in
+            // 필터·검색이 바뀌면 화면에서 사라진 미션은 선택에서 뺍니다.
+            let ids = Set(query.apply(to: store.catalog, progress: store.progress).map(\.id))
+            selection.formIntersection(ids)
+        }
+        .onChange(of: store.canEdit) { canEdit in
+            if !canEdit { endSelection() }
         }
         .onChange(of: scenePhase) { phase in
             if phase == .active { Task { await store.refresh() } }
@@ -178,11 +153,7 @@ struct ContentView: View {
                     }
                 }
             }
-            Section("데이터") {
-                Button { showingImport = true } label: { Label("보유 목록 가져오기…", systemImage: "square.and.arrow.down") }
-                    .disabled(!store.canEdit)
-                Button { startExport(.csv) } label: { Label("CSV로 내보내기…", systemImage: "tablecells") }
-                    .disabled(store.location == nil)
+            Section("기록") {
                 Button { startExport(.copy) } label: { Label("JSON 사본 저장…", systemImage: "doc.on.doc") }
                     .disabled(store.location == nil)
                 if let title = store.undoTitle {
@@ -191,12 +162,6 @@ struct ContentView: View {
                     }
                 }
             }
-            Section {
-                Button { entry = EntryRequest(card: nil, searchText: query.text) } label: {
-                    Label("도감에 없는 카드 추가…", systemImage: "plus.rectangle.on.rectangle")
-                }
-                .disabled(!store.canEdit)
-            }
         } label: {
             Image(systemName: "ellipsis.circle")
                 .accessibilityLabel("메뉴")
@@ -204,29 +169,30 @@ struct ContentView: View {
     }
 
     private func selectionBar(_ chosen: Set<String>) -> some View {
-        let addable = chosen.filter { store.data.quantity($0) < CollectionData.maxQuantity }.count
-        let owned = ownedCount(chosen)
+        let remaining = chosen.subtracting(store.progress.done).count
+        let done = chosen.intersection(store.progress.done).count
         return HStack(spacing: 12) {
             Button {
                 Haptics.success()
-                store.addOne(to: chosen)
+                store.mark(chosen, done: true)
             } label: {
-                Label("1장씩 추가", systemImage: "plus.circle.fill")
+                Label(remaining > 0 ? "달성 \(remaining)" : "달성", systemImage: "checkmark.circle.fill")
                     .font(.headline)
                     .frame(maxWidth: .infinity, minHeight: 48)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(addable == 0 || !store.canEdit)
+            .disabled(remaining == 0 || !store.canEdit)
 
             Button(role: .destructive) {
-                confirmRemove = true
+                Haptics.tap()
+                store.mark(chosen, done: false)
             } label: {
-                Label("삭제", systemImage: "trash")
+                Label(done > 0 ? "해제 \(done)" : "해제", systemImage: "arrow.uturn.backward.circle")
                     .font(.headline)
                     .frame(maxWidth: .infinity, minHeight: 48)
             }
             .buttonStyle(.bordered)
-            .disabled(owned == 0 || !store.canEdit)
+            .disabled(done == 0 || !store.canEdit)
         }
         .buttonBorderShape(.roundedRectangle(radius: 14))
         .padding(.horizontal)
@@ -234,44 +200,42 @@ struct ContentView: View {
         .background(.bar)
     }
 
-    private func ownedCount(_ ids: Set<String>) -> Int {
-        ids.filter { store.data.quantity($0) > 0 }.count
-    }
-
-    private func ownedTotal(_ ids: Set<String>) -> Int {
-        ids.reduce(0) { $0 + store.data.quantity($1) }
-    }
-
     private func endSelection() {
-        selecting = false
+        withAnimation { editMode = .inactive }
         selection = []
     }
 
     private func startExport(_ kind: ExportJob.Kind) {
-        let text = kind == .csv ? store.csv() : store.snapshot()
-        export = ExportJob(kind: kind, file: TextFile(text: text))
+        export = ExportJob(kind: kind, file: TextFile(text: store.snapshot()))
         showingExporter = true
     }
 }
 
-// MARK: - 도감
+// MARK: - 목록
 
-struct BinderGrid: View {
-    @EnvironmentObject private var store: BinderStore
-    let cards: [Card]
-    @Binding var query: CardQuery
-    @Binding var showingSets: Bool
-    let selecting: Bool
+struct MissionGroup: Identifiable {
+    let set: MissionSet
+    let missions: [Mission]
+    var id: String { set.code }
+}
+
+struct MissionList: View {
+    @EnvironmentObject private var store: MissionStore
+    let missions: [Mission]
+    @Binding var query: MissionQuery
     @Binding var selection: Set<String>
-    let edit: (Card) -> Void
-
-    private let columns = [GridItem(.adaptive(minimum: 150, maximum: 230), spacing: 12)]
+    @Binding var showingSets: Bool
 
     var body: some View {
-        let stats = CollectionStats(cards: store.catalog.cards(in: query.set), data: store.data)
+        let groups = store.catalog.sets.compactMap { set -> MissionGroup? in
+            let items = missions.filter { $0.set == set.code }
+            return items.isEmpty ? nil : MissionGroup(set: set, missions: items)
+        }
+        let scope = store.catalog.missions(in: query.set).filter { query.kind == nil || $0.kind == query.kind }
+        let stats = MissionStats(missions: scope, progress: store.progress)
 
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14, pinnedViews: [.sectionHeaders]) {
+        List(selection: $selection) {
+            Section {
                 if let notice = store.notice {
                     NoticeBanner(text: notice, undoTitle: store.undoTitle) {
                         store.undoLast()
@@ -279,35 +243,183 @@ struct BinderGrid: View {
                         store.notice = nil
                     }
                 }
-                StatsCard(stats: stats, setName: query.set, locationText: store.locationText) { showingSets = true }
+                StatsCard(stats: stats, title: scopeTitle, locationText: store.locationText) { showingSets = true }
+                FilterBar(query: $query, count: missions.count, sets: store.catalog.sets)
+            }
+            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
 
+            if groups.isEmpty {
                 Section {
-                    if cards.isEmpty {
-                        Text("해당 카드가 없습니다.")
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, minHeight: 160)
-                    } else {
-                        LazyVGrid(columns: columns, spacing: 12) {
-                            ForEach(cards) { card in
-                                CardCell(card: card, selecting: selecting, selected: selection.contains(card.id)) {
-                                    edit(card)
-                                } toggle: {
-                                    Haptics.tap()
-                                    if selection.contains(card.id) { selection.remove(card.id) } else { selection.insert(card.id) }
-                                }
-                            }
-                        }
-                    }
-                    FooterNote()
-                } header: {
-                    FilterBar(query: $query, count: cards.count, sets: store.catalog.sets)
+                    Text("해당하는 미션이 없습니다.")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 120)
+                        .listRowBackground(Color.clear)
                 }
             }
-            .padding(.horizontal)
-            .padding(.bottom, 20)
+
+            ForEach(groups) { group in
+                let setStats = MissionStats(missions: group.missions, progress: store.progress)
+                Section {
+                    ForEach(group.missions) { mission in
+                        MissionRow(mission: mission)
+                            .tag(mission.id)
+                    }
+                } header: {
+                    HStack {
+                        Text("\(group.set.code) · \(group.set.name)")
+                        Spacer()
+                        Text("\(setStats.done)/\(setStats.total)").monospacedDigit()
+                    }
+                }
+            }
+
+            Section {
+                FooterNote(source: store.catalog.source)
+                    .listRowBackground(Color.clear)
+            }
         }
-        .background(Color(.systemGroupedBackground))
-        .scrollDismissesKeyboard(.immediately)
+        .listStyle(.insetGrouped)
+        .navigationDestination(for: Mission.self) { mission in
+            MissionDetail(mission: mission)
+        }
+    }
+
+    private var scopeTitle: String {
+        var parts = [query.set.map { "\($0) · \(store.catalog.setName($0))" } ?? "전체 확장팩"]
+        if let kind = query.kind { parts.append(kind.title) }
+        return parts.joined(separator: " · ")
+    }
+}
+
+struct MissionRow: View {
+    @EnvironmentObject private var store: MissionStore
+    @Environment(\.editMode) private var editMode
+    let mission: Mission
+
+    var body: some View {
+        let done = store.isDone(mission)
+        let editing = editMode?.wrappedValue.isEditing == true
+
+        HStack(spacing: 12) {
+            if !editing {
+                Button {
+                    Haptics.tap()
+                    store.toggle(mission)
+                } label: {
+                    Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 26, weight: .medium))
+                        .foregroundStyle(done ? Color.green : Color.secondary)
+                        .frame(width: 34, height: 34)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .disabled(!store.canEdit)
+                .accessibilityLabel(done ? "\(mission.title) 달성 취소" : "\(mission.title) 달성")
+            }
+
+            NavigationLink(value: mission) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(mission.title)
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(done ? .secondary : .primary)
+                        .strikethrough(done, color: .secondary)
+                    HStack(spacing: 6) {
+                        KindBadge(kind: mission.kind)
+                        Text(summary)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
+        .swipeActions(edge: .leading) {
+            if !editing && store.canEdit {
+                Button {
+                    store.toggle(mission)
+                } label: {
+                    Label(done ? "취소" : "달성", systemImage: done ? "xmark" : "checkmark")
+                }
+                .tint(done ? .gray : .green)
+            }
+        }
+    }
+
+    private var summary: String {
+        if mission.kind == .deck { return mission.reward }
+        let lines = mission.cardLines
+        guard let first = lines.first else { return mission.reward }
+        return lines.count > 1 ? "\(first) 외 \(lines.count - 1)줄" : first
+    }
+}
+
+struct KindBadge: View {
+    let kind: MissionKind
+
+    var body: some View {
+        Text(kind.title)
+            .font(.caption2.weight(.bold))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .foregroundStyle(color)
+            .background(color.opacity(0.14), in: Capsule())
+    }
+
+    private var color: Color {
+        switch kind {
+        case .themed: return .binderAccent
+        case .secret: return .orange
+        case .deck: return .teal
+        }
+    }
+}
+
+struct MissionDetail: View {
+    @EnvironmentObject private var store: MissionStore
+    let mission: Mission
+
+    var body: some View {
+        let done = store.isDone(mission)
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    KindBadge(kind: mission.kind)
+                    Text(mission.title).font(.title3.weight(.bold))
+                    Text("\(mission.set) · \(store.catalog.setName(mission.set))")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 4)
+                Button {
+                    Haptics.success()
+                    store.toggle(mission)
+                } label: {
+                    Label(done ? "달성함 · 누르면 취소" : "달성으로 표시", systemImage: done ? "checkmark.circle.fill" : "circle")
+                        .font(.headline)
+                        .foregroundStyle(done ? Color.green : Color.binderAccent)
+                }
+                .disabled(!store.canEdit)
+            }
+            if !mission.cards.isEmpty {
+                Section("필요한 카드") {
+                    ForEach(Array(mission.cardLines.enumerated()), id: \.offset) { item in
+                        Text(item.element).font(.subheadline)
+                    }
+                }
+            }
+            if !mission.reward.isEmpty {
+                Section("보상") {
+                    ForEach(Array(mission.rewardLines.enumerated()), id: \.offset) { item in
+                        Text(item.element).font(.subheadline)
+                    }
+                }
+            }
+        }
+        .navigationTitle(mission.set)
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -324,8 +436,10 @@ struct NoticeBanner: View {
             if undoTitle != nil {
                 Button("되돌리기", action: undo)
                     .font(.subheadline.weight(.semibold))
+                    .buttonStyle(.borderless)
             }
             Button(action: close) { Image(systemName: "xmark").font(.footnote.weight(.bold)) }
+                .buttonStyle(.borderless)
                 .foregroundStyle(.secondary)
                 .accessibilityLabel("알림 닫기")
         }
@@ -335,29 +449,30 @@ struct NoticeBanner: View {
 }
 
 struct StatsCard: View {
-    let stats: CollectionStats
-    let setName: String?
+    let stats: MissionStats
+    let title: String
     let locationText: String
     let showSets: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text(setName.map { "\($0) 확장팩" } ?? "전체 확장팩")
+                Text(title)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white.opacity(0.8))
+                    .lineLimit(1)
                 Spacer()
                 Button(action: showSets) {
-                    Label("확장팩별 수집률", systemImage: "chart.bar.fill").font(.footnote.weight(.semibold))
+                    Label("확장팩별", systemImage: "chart.bar.fill").font(.footnote.weight(.semibold))
                 }
                 .buttonStyle(.bordered)
                 .tint(.white)
             }
             HStack(alignment: .firstTextBaseline, spacing: 0) {
-                stat("수집률", stats.percentText)
-                stat("보유 종류", "\(stats.owned) / \(stats.kinds)")
-                stat("총 보유", "\(stats.total)장")
-                stat("여분", "\(stats.spare)장")
+                stat("달성률", stats.percentText)
+                stat("달성", "\(stats.done)")
+                stat("남은 미션", "\(stats.remaining)")
+                stat("전체", "\(stats.total)")
             }
             ProgressView(value: stats.ratio)
                 .tint(Color(red: 1, green: 0.85, blue: 0.35))
@@ -384,65 +499,119 @@ struct StatsCard: View {
 }
 
 struct FilterBar: View {
-    @Binding var query: CardQuery
+    @Binding var query: MissionQuery
     let count: Int
-    let sets: [String]
+    let sets: [MissionSet]
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
+            Picker("달성 여부", selection: $query.status) {
+                ForEach(MissionStatus.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    ForEach(CardFilter.allCases) { filter in
-                        Button {
-                            query.filter = filter
-                        } label: {
-                            Text(filter.title)
-                                .font(.subheadline.weight(.semibold))
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 8)
-                                .foregroundStyle(query.filter == filter ? Color.white : Color.primary)
-                                .background(query.filter == filter ? Color.binderAccent : Color(.secondarySystemGroupedBackground),
-                                            in: Capsule())
-                        }
-                        .buttonStyle(.plain)
+                    chip("전체 종류", selected: query.kind == nil) { query.kind = nil }
+                    ForEach(MissionKind.allCases) { kind in
+                        chip(kind.title, selected: query.kind == kind) { query.kind = kind }
                     }
                 }
             }
+
             HStack {
                 Menu {
                     Picker("확장팩", selection: $query.set) {
                         Text("전체 확장팩").tag(String?.none)
-                        ForEach(sets, id: \.self) { Text($0).tag(String?.some($0)) }
+                        ForEach(sets) { Text("\($0.code) · \($0.name)").tag(String?.some($0.code)) }
                     }
                 } label: {
                     Label(query.set ?? "전체 확장팩", systemImage: "square.stack.3d.up")
                 }
-                Menu {
-                    Picker("정렬", selection: $query.sort) {
-                        ForEach(CardSort.allCases) { Text($0.title).tag($0) }
-                    }
-                } label: {
-                    Label(query.sort.title, systemImage: "arrow.up.arrow.down")
-                }
                 Spacer()
-                Text("\(count)종").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                Text("\(count)개").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
             }
             .font(.subheadline)
         }
-        .padding(.vertical, 8)
-        .background(Color(.systemGroupedBackground))
+    }
+
+    private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .foregroundStyle(selected ? Color.white : Color.primary)
+                .background(selected ? Color.binderAccent : Color(.secondarySystemGroupedBackground), in: Capsule())
+        }
+        .buttonStyle(.borderless)
+    }
+}
+
+struct SetProgressSheet: View {
+    @EnvironmentObject private var store: MissionStore
+    @Environment(\.dismiss) private var dismiss
+    @Binding var selection: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                row(title: "전체 확장팩", set: nil)
+                ForEach(store.catalog.sets) { set in
+                    row(title: "\(set.code) · \(set.name)", set: set.code)
+                }
+            }
+            .navigationTitle("확장팩별 달성률")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("완료") { dismiss() } }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func row(title: String, set: String?) -> some View {
+        let stats = MissionStats(missions: store.catalog.missions(in: set), progress: store.progress)
+        return Button {
+            selection = set
+            dismiss()
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(title).font(.headline).foregroundStyle(.primary)
+                    if selection == set { Image(systemName: "checkmark").foregroundStyle(Color.binderAccent) }
+                    Spacer()
+                    Text("\(stats.done) / \(stats.total) · \(stats.percentText)")
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                ProgressView(value: stats.ratio)
+            }
+            .padding(.vertical, 4)
+        }
     }
 }
 
 struct FooterNote: View {
+    let source: String
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("교환 후보는 2장 이상 보유한 카드입니다. 실제 교환 가능 여부는 게임에서 확인하세요.")
-            Text("저장할 때마다 파일 앱 › 나의 iPhone › 포켓 바인더 › Backups 폴더에 날짜별 백업이 남습니다.")
-            Text("비공식 도감 · TCGdex / PokéAPI · 일부 카드는 영문으로 표시됩니다. 카드 이미지는 처음 볼 때 인터넷 연결이 필요합니다. Nintendo, The Pokémon Company와 관계가 없습니다.")
+            Text("미션 이름·조건·보상은 게임의 영어 표기입니다. 기간 한정 이벤트 미션, 매일 바뀌는 데일리 미션, 2026년 4월에 없어진 도감 미션은 넣지 않았습니다.")
+            Text("기록을 저장할 때마다 파일 앱 › 나의 iPhone › 포켓 바인더 › Backups 폴더에 날짜별 백업이 남습니다.")
+            Text("미션 목록 출처: \(source.isEmpty ? "Bulbapedia" : source). 비공식 앱이며 Nintendo, The Pokémon Company와 관계가 없습니다.")
         }
         .font(.caption)
         .foregroundStyle(.secondary)
-        .padding(.top, 12)
+    }
+}
+
+enum Haptics {
+    static func tap() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    static func success() {
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
     }
 }

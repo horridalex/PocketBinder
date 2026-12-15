@@ -1,8 +1,8 @@
 # 포켓 바인더
 
-아이폰과 아이패드에서 TCG Pocket 카드 보유 수량과 위시리스트를 관리하는 비공식 개인 프로젝트입니다. iOS 16 이상이 필요합니다. Nintendo, The Pokémon Company 및 Pokémon Zone과 제휴 관계가 없습니다.
+아이폰과 아이패드에서 TCG Pocket 미션 달성 여부를 체크하는 비공식 개인 프로젝트입니다. iOS 16 이상이 필요합니다. Nintendo, The Pokémon Company 및 Pokémon Zone과 제휴 관계가 없습니다.
 
-2.0부터 SwiftUI 네이티브 앱입니다. 1.x(웹앱)의 데이터 형식과 저장 위치를 그대로 사용하므로 기존 앱 위에 업데이트하면 데이터가 이어집니다.
+3.0부터 미션 체크 앱입니다. A1부터 C1까지 각 확장팩의 테마 컬렉션, 히든 미션, 덱 미션을 담았고 이름·조건·보상은 게임의 영어 표기입니다. 기간 한정 이벤트, 데일리 미션, 2026년 4월에 없어진 도감 미션은 넣지 않았습니다. 2.x까지 쓰던 카드 수량 데이터는 지우지 않고 그대로 둡니다.
 
 ## Feather에 추가
 
@@ -14,25 +14,36 @@ Feather의 Sources 탭에서 ＋를 누르고 아래 주소를 추가하세요.
 
 ## 데이터 저장
 
-- **iCloud 파일 연결(권장)**: 메뉴에서 iCloud Drive의 `PocketBinder.json`을 열거나 새로 저장해 연결합니다. 두 기기에서 같은 파일을 열면 함께 쓸 수 있고, 다른 기기에서 바꾼 내용은 앱을 열 때와 사용 중 12초마다 반영됩니다. 저장 직전에 파일이 바뀌었으면 덮어쓰지 않고 충돌로 알려 줍니다.
+- **iCloud 파일 연결(권장)**: 메뉴에서 iCloud Drive에 `PocketBinderMissions.json`을 새로 저장하거나 기존 파일을 열어 연결합니다. 두 기기에서 같은 파일을 열면 함께 쓸 수 있고, 다른 기기에서 바꾼 내용은 앱을 열 때와 사용 중 12초마다 반영됩니다. 저장 직전에 파일이 바뀌었으면 덮어쓰지 않고 충돌로 알려 줍니다.
 - **기기 보관함**: 이 기기에만 저장합니다.
-- **자동 백업**: 저장할 때마다 파일 앱 › 나의 iPhone › 포켓 바인더 › `Backups` 폴더에 날짜별 백업을 최근 14개까지 남깁니다.
+- **자동 백업**: 저장할 때마다 파일 앱 › 나의 iPhone › 포켓 바인더 › `Backups` 폴더에 날짜별 백업(`Missions-날짜.json`)을 최근 14개까지 남깁니다.
 
-데이터가 사용자의 iCloud Drive 파일에 있으므로 서명 인증서가 바뀌어도 데이터가 남습니다. CloudKit 동기화는 iCloud 권한이 들어간 프로비저닝 프로파일이 필요해서 사용하지 않습니다.
+데이터가 사용자의 iCloud Drive 파일에 있으므로 서명 인증서가 바뀌어도 기록이 남습니다. CloudKit 동기화는 iCloud 권한이 들어간 프로비저닝 프로파일이 필요해서 사용하지 않습니다.
 
-저장 형식(`pocket-1`):
+저장 형식(`missions-1`). 목록에서 빠진 미션의 기록도 지우지 않고 보존합니다:
 
 ```json
-{"format":"pocket-1","time":1765790000000,"bag":{"A1-001":2},"wishes":{"A1-004":true}}
+{"format":"missions-1","time":1765790000000,"done":{"A1:secret:genetic-apex-museum-1-mewtwo":true}}
 ```
+
+## 미션 목록 갱신
+
+`App/Resources/missions.json`은 [Bulbapedia](https://bulbapedia.bulbagarden.net/)의 확장팩 문서(CC BY-NC-SA 2.5)에서 만듭니다. 새 확장팩이 나오면 `scripts/build_missions.py`의 `SETS`에 추가하고 다음을 실행하세요.
+
+```sh
+python3 scripts/build_missions.py download
+python3 scripts/build_missions.py build
+```
+
+미션 id는 `확장팩:종류:이름`이라 이름이 그대로면 기존 기록이 이어집니다.
 
 ## 소스 구성
 
 | 경로 | 내용 |
 |---|---|
-| `BinderCore/` | 저장 형식, 도감, 검색, 목록 가져오기 로직과 테스트 (Swift Package) |
-| `App/Sources/` | SwiftUI 화면, 저장·동기화(`BinderStore`), 이미지 캐시 |
-| `App/Resources/cards.json` | 도감 데이터 `[번호, 이름, 영문명, TCGdex 이미지 경로]` |
+| `BinderCore/` | 미션 목록, 달성 기록 형식, 검색·필터 로직과 테스트 (Swift Package) |
+| `App/Sources/` | SwiftUI 화면, 저장·동기화(`MissionStore`) |
+| `App/Resources/missions.json` | 미션 목록 (`scripts/build_missions.py`로 생성) |
 | `Config/Info.plist`, `project.yml` | 앱 설정과 XcodeGen 프로젝트 정의 |
 | `update.py`, `source.json` | Feather 소스 생성기와 결과물 |
 
@@ -42,7 +53,7 @@ Feather의 Sources 탭에서 ＋를 누르고 아래 주소를 추가하세요.
 
 맥 없이 GitHub Actions에서 빌드하고 배포합니다.
 
-1. `project.yml`의 `MARKETING_VERSION`(예: `2.1`)과 `CURRENT_PROJECT_VERSION`(빌드 번호)을 올리고, `release-notes/v2.1.md`에 변경 내용을 적어 main에 반영하세요.
+1. `project.yml`의 `MARKETING_VERSION`(예: `3.1`)과 `CURRENT_PROJECT_VERSION`(빌드 번호)을 올리고, `release-notes/v3.1.md`에 변경 내용을 적어 main에 반영하세요.
 2. Actions › **Build app** › Run workflow에서 main 브랜치를 고르고 **publish**를 켠 뒤 실행하세요.
 3. 테스트와 빌드가 끝나면 서명 전 IPA로 `v버전` 정식 릴리스가 만들어지고 `source.json`이 갱신됩니다.
 

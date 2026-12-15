@@ -2,7 +2,7 @@ import SwiftUI
 
 @main
 struct PocketBinderApp: App {
-    @StateObject private var store = BinderStore()
+    @StateObject private var store = MissionStore()
 
     var body: some Scene {
         WindowGroup {

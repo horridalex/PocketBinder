@@ -2,13 +2,13 @@ import BinderCore
 import Foundation
 import SwiftUI
 
-/// 보유 데이터와 저장 위치를 관리합니다.
+/// 미션 달성 기록과 저장 위치를 관리합니다.
 ///
-/// 1.x와 같은 UserDefaults 키를 사용하므로 기존 앱 위에 업데이트해도 데이터가 이어집니다.
-/// - `collection`: 기기 보관함 모드의 `pocket-1` JSON 문자열
-/// - `document`: 연결한 iCloud Drive 파일의 북마크
+/// 1.x·2.x의 카드 수량 데이터(`collection`, `document` 키)는 건드리지 않고 그대로 둡니다.
+/// - `missions`: 기기 보관함 모드의 `missions-1` JSON 문자열
+/// - `missionsDocument`: 연결한 iCloud Drive 파일의 북마크
 @MainActor
-final class BinderStore: ObservableObject {
+final class MissionStore: ObservableObject {
     enum Location: Equatable {
         case device
         case file(name: String)
@@ -24,17 +24,17 @@ final class BinderStore: ObservableObject {
         case disconnected(String)
     }
 
-    @Published private(set) var data = CollectionData.empty
-    @Published private(set) var catalog: CardCatalog
+    @Published private(set) var progress = MissionProgress.empty
+    let catalog: MissionCatalog
     @Published private(set) var location: Location?
     @Published private(set) var phase = Phase.connecting
     @Published var notice: String?
-    /// 되돌릴 수 있는 마지막 일괄 작업의 이름 (가져오기, 일괄 추가·삭제).
+    /// 되돌릴 수 있는 마지막 일괄 작업의 이름.
     @Published private(set) var undoTitle: String?
 
     private let defaults = UserDefaults.standard
-    private static let collectionKey = "collection"
-    private static let documentKey = "document"
+    private static let progressKey = "missions"
+    private static let documentKey = "missionsDocument"
 
     private var fileURL: URL?
     private var accessing = false
@@ -43,12 +43,12 @@ final class BinderStore: ObservableObject {
     private var pending = false
     private var writing = false
     private var reading = false
-    private var undoBackup: CollectionData?
+    private var undoBackup: MissionProgress?
 
     init() {
-        let url = Bundle.main.url(forResource: "cards", withExtension: "json")
-        let catalog = url.flatMap { try? Data(contentsOf: $0) }.flatMap { try? CardCatalog.decode($0) }
-        self.catalog = catalog ?? CardCatalog(cards: [])
+        let url = Bundle.main.url(forResource: "missions", withExtension: "json")
+        let catalog = url.flatMap { try? Data(contentsOf: $0) }.flatMap { try? MissionCatalog.decode($0) }
+        self.catalog = catalog ?? MissionCatalog(sets: [], missions: [])
     }
 
     // MARK: - 상태
@@ -80,15 +80,14 @@ final class BinderStore: ObservableObject {
     var locationText: String {
         switch location {
         case .device: return "이 기기에 자동 저장 중 · 두 기기에서 쓰려면 메뉴에서 iCloud 파일로 저장하세요."
-        case .file(let name): return "\(name)에 자동 저장 중 · 다른 기기에서 편집하기 전에 저장 완료를 확인하세요."
+        case .file(let name): return "\(name)에 자동 저장 중 · 다른 기기에서 고치기 전에 저장 완료를 확인하세요."
         case nil:
             if case .disconnected(let message) = phase { return message }
             return "보관함 확인 중…"
         }
     }
 
-    func quantity(_ card: Card) -> Int { data.quantity(card.id) }
-    func isWished(_ card: Card) -> Bool { data.wishes.contains(card.id) }
+    func isDone(_ mission: Mission) -> Bool { progress.isDone(mission) }
 
     // MARK: - 시작과 저장 위치
 
@@ -107,12 +106,12 @@ final class BinderStore: ObservableObject {
         }
     }
 
-    /// 기기 보관함으로 전환합니다. 기기에 저장된 데이터를 불러옵니다.
+    /// 기기 보관함으로 전환합니다. 기기에 저장된 기록을 불러옵니다.
     func useDevice() {
         guard !writing else { return }
-        let raw = defaults.string(forKey: Self.collectionKey) ?? CollectionData.empty.serialized()
+        let raw = defaults.string(forKey: Self.progressKey) ?? MissionProgress.empty.serialized()
         do {
-            let parsed = try CollectionData.parse(raw)
+            let parsed = try MissionProgress.parse(raw)
             releaseFile()
             defaults.removeObject(forKey: Self.documentKey)
             apply(parsed, raw: raw)
@@ -120,7 +119,7 @@ final class BinderStore: ObservableObject {
             phase = .idle("저장 준비 완료")
         } catch {
             phase = .failed("형식 오류")
-            notice = "기기에 저장된 데이터를 읽지 못했습니다. 백업 파일을 열어 복구하세요."
+            notice = "기기에 저장된 기록을 읽지 못했습니다. 백업 파일을 열어 복구하세요."
         }
     }
 
@@ -148,7 +147,7 @@ final class BinderStore: ObservableObject {
             return
         }
         await open(url)
-        if isLinkedToFile { notice = "새 파일에 연결했습니다. 다른 기기에서도 이 파일을 열면 같이 사용할 수 있습니다." }
+        if isLinkedToFile { notice = "새 파일에 연결했습니다. 다른 기기에서도 이 파일을 열면 같이 쓸 수 있습니다." }
     }
 
     private func link(_ url: URL) async throws {
@@ -157,8 +156,8 @@ final class BinderStore: ObservableObject {
         defer { reading = false }
         do {
             let raw = try await Task.detached { try FileAccess.read(url) }.value
-            guard let parsed = try? CollectionData.parse(raw) else {
-                throw FileAccess.Failure(message: "포켓 바인더 JSON 파일이 아니거나 내용이 손상되었습니다.")
+            guard let parsed = try? MissionProgress.parse(raw) else {
+                throw FileAccess.Failure(message: "미션 기록 파일이 아니거나 내용이 손상되었습니다. (카드 수량 파일은 열 수 없습니다.)")
             }
             let bookmark = try FileAccess.bookmark(for: url)
             releaseFile()
@@ -180,11 +179,8 @@ final class BinderStore: ObservableObject {
         fileURL = nil
     }
 
-    private func apply(_ parsed: CollectionData, raw: String) {
-        data = parsed
-        var catalog = self.catalog
-        catalog.include(parsed)
-        self.catalog = catalog
+    private func apply(_ parsed: MissionProgress, raw: String) {
+        progress = parsed
         current = raw
         pending = false
         undoBackup = nil
@@ -193,48 +189,28 @@ final class BinderStore: ObservableObject {
 
     // MARK: - 편집
 
-    func change(_ card: Card, by delta: Int) {
-        let next = min(CollectionData.maxQuantity, max(0, quantity(card) + delta))
-        setQuantity(next, for: card)
-    }
-
-    func setQuantity(_ quantity: Int, for card: Card) {
-        edit { $0.bag[card.id] = quantity }
-    }
-
-    func toggleWish(_ card: Card) {
-        edit { data in
-            if data.wishes.contains(card.id) { data.wishes.remove(card.id) } else { data.wishes.insert(card.id) }
+    func toggle(_ mission: Mission) {
+        edit { progress in
+            if progress.done.contains(mission.id) { progress.done.remove(mission.id) } else { progress.done.insert(mission.id) }
         }
     }
 
-    func applyImport(_ review: ImportReview) {
-        guard canEdit, !review.changes.isEmpty else { return }
-        bulk("가져오기") { $0 = review.applied(to: $0) }
-    }
-
-    /// 선택한 카드마다 1장씩 추가합니다. 실제로 바뀐 카드 수를 돌려줍니다.
+    /// 선택한 미션을 한꺼번에 달성(또는 미달성)으로 바꿉니다. 실제로 바뀐 개수를 돌려줍니다.
     @discardableResult
-    func addOne(to ids: Set<String>) -> Int {
-        let targets = ids.filter { data.quantity($0) < CollectionData.maxQuantity }
+    func mark(_ ids: Set<String>, done: Bool) -> Int {
+        let targets = done ? ids.subtracting(progress.done) : ids.intersection(progress.done)
         guard !targets.isEmpty else { return 0 }
-        bulk("일괄 추가") { data in
-            for id in targets { data.bag[id] = data.quantity(id) + 1 }
+        guard canEdit else {
+            notice = "먼저 상단의 저장 상태를 확인하세요."
+            return 0
         }
-        notice = "\(targets.count)종에 1장씩 추가했습니다."
-        return targets.count
-    }
-
-    /// 선택한 카드의 보유 수량을 0장으로 만듭니다. 위시리스트는 그대로 둡니다.
-    @discardableResult
-    func removeAll(_ ids: Set<String>) -> Int {
-        let targets = ids.filter { data.quantity($0) > 0 }
-        guard !targets.isEmpty else { return 0 }
-        let total = targets.reduce(0) { $0 + data.quantity($1) }
-        bulk("일괄 삭제") { data in
-            for id in targets { data.bag[id] = 0 }
+        let before = progress
+        edit { progress in
+            if done { progress.done.formUnion(targets) } else { progress.done.subtract(targets) }
         }
-        notice = "\(targets.count)종 \(total)장을 보유 목록에서 삭제했습니다."
+        undoBackup = before
+        undoTitle = done ? "일괄 달성" : "일괄 해제"
+        notice = done ? "미션 \(targets.count)개를 달성으로 표시했습니다." : "미션 \(targets.count)개의 달성 표시를 지웠습니다."
         return targets.count
     }
 
@@ -247,32 +223,15 @@ final class BinderStore: ObservableObject {
         notice = "\(title)를 되돌렸습니다."
     }
 
-    /// 한 번에 저장되는 여러 카드 변경. 직전 상태를 남겨 되돌릴 수 있게 합니다.
-    private func bulk(_ title: String, _ body: (inout CollectionData) -> Void) {
+    private func edit(_ body: (inout MissionProgress) -> Void) {
         guard canEdit else {
             notice = "먼저 상단의 저장 상태를 확인하세요."
             return
         }
-        let before = data
-        edit(body)
-        undoBackup = before
-        undoTitle = title
-    }
-
-    private func edit(_ body: (inout CollectionData) -> Void) {
-        guard canEdit else {
-            notice = "먼저 상단의 저장 상태를 확인하세요."
-            return
-        }
-        var next = data
+        var next = progress
         body(&next)
         next.time = Int64(Date().timeIntervalSince1970 * 1000)
-        data = next
-        if !next.bag.keys.allSatisfy({ catalog.card($0) != nil }) || !next.wishes.allSatisfy({ catalog.card($0) != nil }) {
-            var catalog = self.catalog
-            catalog.include(next)
-            self.catalog = catalog
-        }
+        progress = next
         pending = true
         Task { await flush() }
     }
@@ -290,9 +249,8 @@ final class BinderStore: ObservableObject {
         defer { writing = false }
 
         guard let url = fileURL else {
-            // 기기 보관함
-            let raw = data.serialized()
-            defaults.set(raw, forKey: Self.collectionKey)
+            let raw = progress.serialized()
+            defaults.set(raw, forKey: Self.progressKey)
             current = raw
             pending = false
             phase = .idle("저장 완료")
@@ -302,13 +260,13 @@ final class BinderStore: ObservableObject {
 
         do {
             while pending {
-                let raw = data.serialized()
+                let raw = progress.serialized()
                 pending = false
                 let disk = try await Task.detached { try FileAccess.read(url) }.value
                 if disk != current {
                     pending = true
                     phase = .conflict
-                    notice = "다른 기기에서 파일을 수정했습니다. 이 기기의 변경은 아직 저장하지 않았습니다. 사본을 저장하거나 파일을 다시 읽으세요."
+                    notice = "다른 기기에서 파일을 고쳤습니다. 이 기기의 변경은 아직 저장하지 않았습니다. 사본을 저장하거나 파일을 다시 읽으세요."
                     return
                 }
                 try await Task.detached { try FileAccess.write(raw, to: url) }.value
@@ -336,7 +294,7 @@ final class BinderStore: ObservableObject {
             let raw = try await Task.detached { try FileAccess.read(url) }.value
             guard known == current, !pending, !writing else { return }
             if raw != current {
-                guard let parsed = try? CollectionData.parse(raw) else {
+                guard let parsed = try? MissionProgress.parse(raw) else {
                     phase = .failed("형식 오류")
                     notice = "연결한 파일의 내용이 올바르지 않습니다. 다른 기기에서 저장이 끝났는지 확인하세요."
                     return
@@ -360,7 +318,5 @@ final class BinderStore: ObservableObject {
         if phase != .conflict { notice = nil }
     }
 
-    /// 충돌이나 저장 실패 시 현재 화면의 데이터를 파일로 남기기 위한 내용.
-    func snapshot() -> String { data.serialized() }
-    func csv() -> String { catalog.csv(for: data) }
+    func snapshot() -> String { progress.serialized() }
 }

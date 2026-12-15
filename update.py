@@ -40,7 +40,7 @@ def generate(repo, release, ipa, previous):
     versions.sort(key=lambda i: tuple(map(int,i['version'].split('.'))),reverse=True)
     top=versions[0]
     app=dict(name='포켓 바인더',bundleIdentifier=bundle,developerName=repo.split('/')[0],iconURL=icon,
-             localizedDescription='TCG Pocket 카드 보유량 · 위시리스트 · iCloud Drive 파일 관리',tintColor='5145DC',
+             localizedDescription='TCG Pocket 미션 달성 체크 · 히든 미션 포함 C1까지 · iCloud Drive 동기화',tintColor='5145DC',
              appPermissions={},versions=versions,version=top['version'],versionDate=top['date'],size=top['size'],downloadURL=top['downloadURL'])
     return dict(name='포켓 바인더',identifier=repo.replace('/','.').lower()+'.feather',website=root,iconURL=icon,apps=[app])
 

@@ -1,9 +1,9 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 내보내기용 텍스트 파일 (JSON 사본, CSV).
+/// 내보내기용 JSON 파일.
 struct TextFile: FileDocument {
-    static var readableContentTypes: [UTType] { [.json, .commaSeparatedText, .plainText] }
+    static var readableContentTypes: [UTType] { [.json] }
 
     var text: String
 
@@ -28,12 +28,11 @@ struct ExportJob {
         case linkCopy
         /// 연결하지 않고 사본만 남깁니다.
         case copy
-        case csv
     }
 
     let kind: Kind
     let file: TextFile
 
-    var contentType: UTType { kind == .csv ? .commaSeparatedText : .json }
-    var filename: String { kind == .csv ? "PocketBinder.csv" : "PocketBinder.json" }
+    var contentType: UTType { .json }
+    var filename: String { "PocketBinderMissions.json" }
 }
