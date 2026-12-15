@@ -216,7 +216,7 @@ struct ContentView: View {
 struct MissionGroup: Identifiable {
     let set: MissionSet
     let missions: [Mission]
-    var id: String { set.code }
+    var id: String { self.set.code }
 }
 
 struct MissionList: View {
