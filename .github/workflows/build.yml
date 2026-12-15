@@ -34,8 +34,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Generate Xcode project
         run: |
-          brew install xcodegen
-          xcodegen generate
+          if curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip; then
+            unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+            "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+          else
+            brew install xcodegen
+            xcodegen generate
+          fi
       - name: Build unsigned app
         run: |
           set -o pipefail
