@@ -149,6 +149,13 @@ final class MissionQueryTests: XCTestCase {
 
 /// 앱에 들어가는 실제 missions.json을 검사합니다.
 final class BundledMissionsTests: XCTestCase {
+    private func bundled() throws -> MissionCatalog {
+        let resources = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("App/Resources")
+        return try MissionCatalog.decode(Data(contentsOf: resources.appendingPathComponent("missions.json")))
+    }
+
     func testBundledFile() throws {
         let resources = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -190,5 +197,36 @@ final class BundledMissionsTests: XCTestCase {
         let ruins = try XCTUnwrap(catalog.missions.first { $0.id == "A1a:themed:forgotten-ruins" })
         XCTAssertEqual(ruins.groups.map(\.need), [nil, 9])
         XCTAssertNotNil(catalog.missions.first { $0.set == "B3b" && $0.title == "Collect 1 ★ card!" })
+    }
+
+    func testSeriesWideMissions() throws {
+        let catalog = try bundled()
+        XCTAssertEqual(catalog.missions(in: "B").count, 7)
+        XCTAssertEqual(catalog.missions(in: "MS").count, 1)
+        XCTAssertEqual(catalog.sets.first { $0.code == "MS" }?.series, "여러 시리즈")
+        XCTAssertTrue(catalog.series.first { $0.title == "B 시리즈" }?.sets.contains { $0.code == "B" } ?? false)
+        let meowstic = try XCTUnwrap(catalog.missions.first { $0.id == "B:secret:male-and-female-meowstic" })
+        XCTAssertEqual(meowstic.groups[0].slots.map { $0.options.flatMap(\.cards) }, [["B3-066", "B3-165"], ["B4a-032", "P-B-094"]])
+        XCTAssertNotNil(catalog.card("P-B-094")?.image)
+    }
+
+    func testUnits() {
+        let slot = MissionSlot(options: [MissionOption(name: "A", cards: ["A1-001"])])
+        let mission = Mission(id: "X:themed:m", set: "X", kind: .themed, title: "m", groups: [
+            RequirementGroup(slots: [slot, slot]),
+            RequirementGroup(need: 1, slots: [slot, slot, slot]),
+            RequirementGroup(need: 5, mix: true, slots: [slot, slot]),
+        ])
+        XCTAssertEqual(mission.units.map(\.key), ["X:themed:m#0.0", "X:themed:m#0.1", "X:themed:m#1.0", "X:themed:m#1.1", "X:themed:m#1.2", "X:themed:m#2"])
+        var progress = MissionProgress.empty
+        XCTAssertEqual(progress.unitProgress(mission).need, 4)
+        progress.set(["X:themed:m#0.0", "X:themed:m#1.0", "X:themed:m#1.2"], done: true, at: 1)
+        XCTAssertEqual(progress.unitProgress(mission).have, 2)
+        XCTAssertFalse(progress.hasAllUnits(mission))
+        progress.set(["X:themed:m#0.1", "X:themed:m#2"], done: true, at: 2)
+        XCTAssertTrue(progress.hasAllUnits(mission))
+        XCTAssertFalse(progress.isDone(mission))
+        XCTAssertEqual(progress.doneMissions, [])
+        XCTAssertEqual(try MissionProgress.parse(progress.serialized()), progress)
     }
 }

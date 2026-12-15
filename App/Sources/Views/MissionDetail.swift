@@ -78,8 +78,19 @@ struct MissionDetail: View {
             }
 
             ForEach(Array(mission.groups.enumerated()), id: \.offset) { item in
-                RequirementSection(group: item.element, index: item.offset, total: mission.groups.count) { card in
+                RequirementSection(mission: mission, group: item.element, index: item.offset, total: mission.groups.count) { card in
                     zoomed = CardSelection(id: card)
+                }
+            }
+
+            if !done, !mission.units.isEmpty {
+                let p = store.progress.unitProgress(mission)
+                Section {
+                    Label("이미 가진 묶음은 왼쪽 볼을 눌러 체크하세요. 모은 묶음 \(p.have)/\(p.need) · 다 모으면 미션이 달성으로 바뀝니다.",
+                          systemImage: "checklist")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .listRowBackground(Color.clear)
                 }
             }
 
@@ -117,6 +128,7 @@ struct DetailHeader: View {
 /// 조건 묶음 하나: "모두 필요" 또는 "아래 중 N장".
 struct RequirementSection: View {
     @EnvironmentObject private var store: MissionStore
+    let mission: Mission
     let group: RequirementGroup
     let index: Int
     let total: Int
@@ -124,9 +136,36 @@ struct RequirementSection: View {
 
     var body: some View {
         Section {
+            if group.mix {
+                let unit = mission.unit(group: index, slot: nil)
+                OwnedButton(owned: store.has(unit), label: "이 묶음 \(group.need ?? 0)장을 모두 모았어요") {
+                    store.toggle(unit, in: mission)
+                }
+                .listRowBackground(Color.pokeSurface)
+            }
             ForEach(Array(group.slots.enumerated()), id: \.offset) { item in
-                SlotRow(slot: item.element, bulleted: group.need != nil, zoom: zoom)
-                    .listRowBackground(Color.pokeSurface)
+                if group.mix {
+                    SlotRow(slot: item.element, bulleted: group.need != nil, zoom: zoom)
+                        .listRowBackground(Color.pokeSurface)
+                } else {
+                    let unit = mission.unit(group: index, slot: item.offset)
+                    let owned = store.has(unit)
+                    HStack(alignment: .top, spacing: 10) {
+                        Button {
+                            Haptics.tap()
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { store.toggle(unit, in: mission) }
+                        } label: {
+                            PokeBall(filled: owned, size: 24)
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(!store.canEdit)
+                        .accessibilityLabel(owned ? "보유함, 누르면 취소" : "보유로 표시")
+                        .padding(.top, 4)
+                        SlotRow(slot: item.element, bulleted: group.need != nil, zoom: zoom)
+                            .opacity(owned ? 0.55 : 1)
+                    }
+                    .listRowBackground(owned ? Color.pokeGreen.opacity(0.08) : Color.pokeSurface)
+                }
             }
         } header: {
             DetailHeader(title: title, icon: group.need == nil ? "rectangle.portrait.on.rectangle.portrait.fill" : "number.circle.fill")
@@ -143,6 +182,30 @@ struct RequirementSection: View {
         }
         if group.mix { return "아래 카드를 섞어서 \(need)장" }
         return need == 1 ? "아래 중 1장" : "아래 중 \(need)장"
+    }
+}
+
+/// "섞어서 N장" 묶음 전체를 보유로 표시하는 줄.
+struct OwnedButton: View {
+    @EnvironmentObject private var store: MissionStore
+    let owned: Bool
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            Haptics.tap()
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { action() }
+        } label: {
+            HStack(spacing: 10) {
+                PokeBall(filled: owned, size: 24)
+                Text(owned ? "모음 · 누르면 취소" : label)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(owned ? Color.pokeGreen : .primary)
+            }
+        }
+        .buttonStyle(.borderless)
+        .disabled(!store.canEdit)
     }
 }
 

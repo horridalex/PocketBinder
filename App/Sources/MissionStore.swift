@@ -123,6 +123,23 @@ final class MissionStore: ObservableObject {
         edit { $0.set([mission.id], done: !$0.isDone(mission), at: Self.now()) }
     }
 
+    func has(_ unit: RequirementUnit) -> Bool { progress.has(unit) }
+
+    /// 이미 가진 묶음을 체크합니다. 모든 묶음을 모으면 미션도 달성으로 표시합니다.
+    func toggle(_ unit: RequirementUnit, in mission: Mission) {
+        let owned = !progress.has(unit)
+        var completed = false
+        edit { progress in
+            let now = Self.now()
+            progress.set([unit.key], done: owned, at: now)
+            if owned, !progress.isDone(mission), progress.hasAllUnits(mission) {
+                progress.set([mission.id], done: true, at: now)
+                completed = true
+            }
+        }
+        if completed { notice = "모든 묶음을 모아서 미션을 달성으로 표시했습니다." }
+    }
+
     /// 선택한 미션을 한꺼번에 달성(또는 미달성)으로 바꿉니다. 실제로 바뀐 개수를 돌려줍니다.
     @discardableResult
     func mark(_ ids: Set<String>, done: Bool) -> Int {
@@ -292,7 +309,7 @@ final class MissionStore: ObservableObject {
             return
         }
         pendingImport = ImportCandidate(name: url.lastPathComponent, progress: parsed,
-                                        newCount: parsed.done.subtracting(progress.done).count)
+                                        newCount: parsed.doneMissions.subtracting(progress.doneMissions).count)
     }
 
     /// 불러온 백업을 합치거나(`merge`), 이 기기 기록을 백업 내용으로 바꿉니다. 되돌릴 수 있습니다.

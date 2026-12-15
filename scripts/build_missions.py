@@ -39,6 +39,15 @@ SETS = [
     ('B4b', 'Deluxe Pack: Mega'), ('C1', 'Dual Fusion'), ('SP1', 'First Partners'),
 ]
 CODE = {name: code for code, name in SETS}
+# 여러 확장팩의 카드를 모으는 미션. Bulbapedia "Mission (TCG Pocket)" 문서의 Themed Collections 절에 있습니다.
+# (코드, 이름, 문서 속 굵은 제목). 앱에서는 B는 B 시리즈 안에, MS는 "여러 시리즈"로 묶습니다.
+SERIES_SETS = [('B', 'B Series', 'B Series'), ('MS', 'Multiple Series', 'Multiple Series')]
+SERIES_PAGE = 'Mission (TCG Pocket)'
+PROMOS = {'Promo-A': 'P-A', 'Promo-B': 'P-B'}
+CODE.update(PROMOS)
+SET_ORDER = [c for c, _ in SETS if c[0] == 'A'] + [c for c, _ in SETS if c[0] == 'B'] + ['B'] + \
+            [c for c, _ in SETS if c[0] not in 'AB' and not c.startswith('SP')] + ['MS'] + \
+            [c for c, _ in SETS if c.startswith('SP')]
 RARITY = {'Diamond': '◆', 'Star': '★', 'Crown': '♛', 'Shiny': '✦'}
 TCGDEX = CACHE / 'tcgdex.json'
 TCGDEX_SETS = ['A1', 'A1a', 'A2', 'A2a', 'A2b', 'A3', 'A3a', 'A3b', 'A4', 'A4a', 'B1', 'B1a', 'B2', 'B2a',
@@ -69,6 +78,9 @@ def download():
         (CACHE / f'{code}.json').write_text(json.dumps(data, ensure_ascii=False))
         print(code, data['title'], data.get('revid'))
         time.sleep(1)
+    data = api(action='parse', page=SERIES_PAGE, prop='wikitext|revid', redirects=1)['parse']
+    (CACHE / 'series.json').write_text(json.dumps(data, ensure_ascii=False))
+    print('series', data['title'], data.get('revid'))
 
 
 def tcgdex():
@@ -206,10 +218,12 @@ def parse_option(text, set_code):
     after = text[ident.end():]
     paren = re.match(r'\s*\(([^)]*)\)', after)
     if paren:
-        numbers = [int(n) for n in re.findall(r'#\s*(\d+)', paren.group(1))]
+        numbers = [f'{code}-{int(n):03d}' for n in re.findall(r'#\s*(\d+)', paren.group(1))]
+        # 여러 확장팩 미션은 "066/B3 or 094/P-B"처럼 번호/확장팩으로 적습니다.
+        numbers += [f'{c}-{int(n):03d}' for n, c in re.findall(r'(\d+)\s*/\s*([A-Za-z0-9-]+)', paren.group(1))]
     if not numbers:
-        numbers = [int(ident.group(3))]
-    return dict(name=ident.group(2).strip(), cards=[f'{code}-{n:03d}' for n in dict.fromkeys(numbers)])
+        numbers = [f'{code}-{int(ident.group(3)):03d}']
+    return dict(name=ident.group(2).strip(), cards=list(dict.fromkeys(numbers)))
 
 
 def parse_slot(line, set_code):
@@ -310,15 +324,34 @@ def slug(text):
     return re.sub(r'[^a-z0-9]+', '-', text.lower()).strip('-')
 
 
-def collect_missions():
-    missions, ids = [], set()
+def mission_sections():
+    """Yield (code, wikitext section) for each expansion and series-wide collection."""
     for code, _ in SETS:
         wikitext = page(code)['wikitext']
         start = re.search(r'^==\s*Missions\s*==\s*$', wikitext, re.M)
         if not start:
             continue
         end = re.search(r'^==[^=].*$', wikitext[start.end():], re.M)
-        section = wikitext[start.end(): start.end() + end.start() if end else None]
+        yield code, wikitext[start.end(): start.end() + end.start() if end else None]
+    if not (CACHE / 'series.json').exists():
+        return
+    wikitext = json.loads((CACHE / 'series.json').read_text())['wikitext']
+    start = re.search(r'^==\s*Themed Collections\s*==\s*$', wikitext, re.M)
+    end = re.search(r'^==[^=].*$', wikitext[start.end():], re.M)
+    section = wikitext[start.end(): start.end() + end.start() if end else None]
+    # 굵은 제목(B Series 등) 바로 뒤의 표 하나가 그 묶음입니다.
+    for code, _, heading in SERIES_SETS:
+        m = re.search(r"^'{3}" + re.escape(heading) + r"'{3}\s*$", section, re.M)
+        if not m:
+            continue
+        rest = section[m.end():]
+        close = re.search(r'^\|\}', rest, re.M)
+        yield code, rest[: close.end() if close else None]
+
+
+def collect_missions():
+    missions, ids = [], set()
+    for code, section in mission_sections():
         merged = {}
         for named, secret in entries(section):
             title = render(named.get('collection', ''))
@@ -386,10 +419,17 @@ def upload_path(url):
 
 def images():
     """Find each referenced card's image file on Bulbapedia and download reward icons."""
-    names = {name: code for code, name in SETS}
     set_name = {code: name for code, name in SETS}
+    set_name.update({code: name for name, code in PROMOS.items()})
     cards = catalog()
     missions = collect_missions()
+    # 카드 표가 없는 프로모 카드는 미션에 적힌 이름을 씁니다.
+    for m in missions:
+        named = [(r['card'], r['label']) for r in m['rewards'] if 'card' in r]
+        named += [(c, o['name']) for g in m['groups'] for sl in g['slots'] for o in sl.get('options', []) for c in o['cards']]
+        for ref, name in named:
+            code, number = ref.rsplit('-', 1)
+            cards.setdefault(code, {}).setdefault(int(number), (name, '', ''))
     known = json.loads(IMAGES.read_text()) if IMAGES.exists() else {}
     todo = [ref for ref in referenced_cards(missions) if ref not in known]
     print('cards to resolve', len(todo))
@@ -397,7 +437,7 @@ def images():
     for ref in todo:
         code, number = ref.rsplit('-', 1)
         name = cards.get(code, {}).get(int(number), (None,))[0]
-        if name:
+        if name and code in set_name:
             guesses[ref] = 'File:' + guess_file(name, set_name[code], int(number))
     found = file_info(sorted(set(guesses.values())))
     for ref, title in guesses.items():
@@ -412,7 +452,7 @@ def images():
         for ref in batch:
             code, number = ref.rsplit('-', 1)
             name = cards.get(code, {}).get(int(number), (None,))[0]
-            if name:
+            if name and code in set_name:
                 titles[f'{name} ({set_name[code]} {int(number)})'] = ref
         if not titles:
             continue
@@ -492,13 +532,18 @@ def build():
                         if not table[ref]['name']:
                             table[ref]['name'] = o['name']
         for r in m['rewards']:
+            if 'card' in r and not table[r['card']]['name']:
+                table[r['card']]['name'] = r['label']
             if 'item' in r:
                 icon = f'reward-{icon_slug(r["item"])}'
                 if (ICONS / f'{icon}.png').exists():
                     r['icon'] = icon
                 del r['item']
-    sets = [dict(code=c, name=n) for c, n in SETS if any(m['set'] == c for m in missions)]
+    names = dict([(c, n) for c, n in SETS] + [(c, n) for c, n, _ in SERIES_SETS])
+    sets = [dict(code=c, name=names[c]) for c in SET_ORDER if any(m['set'] == c for m in missions)]
     revisions = {c: page(c).get('revid') for c, _ in SETS}
+    if (CACHE / 'series.json').exists():
+        revisions['series'] = json.loads((CACHE / 'series.json').read_text()).get('revid')
     data = dict(source='Bulbapedia (CC BY-NC-SA 2.5)', revisions=revisions, sets=sets, cards=table,
                 missions=missions)
     OUT.write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':')) + '\n')

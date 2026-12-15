@@ -143,3 +143,65 @@ public struct MissionStats: Equatable, Sendable {
     public var ratio: Double { total == 0 ? 0 : Double(done) / Double(total) }
     public var percentText: String { String(format: "%.1f%%", ratio * 100) }
 }
+
+// MARK: - 보유 묶음
+
+/// 미션 조건 중 이미 모은 묶음. 대체 가능한 카드를 묶은 한 줄(또는 "섞어서 N장" 묶음 전체)을 한 단위로 체크합니다.
+/// 기록은 미션 기록과 같은 `marks`에 `미션ID#묶음.줄` 키로 들어가서 함께 동기화됩니다.
+public struct RequirementUnit: Hashable, Sendable {
+    public let key: String
+    public let group: Int
+    /// nil이면 "섞어서 N장" 묶음 전체.
+    public let slot: Int?
+}
+
+extension Mission {
+    /// 체크할 수 있는 묶음들. "섞어서 N장" 묶음은 통째로 하나입니다.
+    public var units: [RequirementUnit] {
+        var units: [RequirementUnit] = []
+        for (g, group) in groups.enumerated() {
+            if group.mix {
+                units.append(RequirementUnit(key: "\(id)#\(g)", group: g, slot: nil))
+            } else {
+                for s in group.slots.indices {
+                    units.append(RequirementUnit(key: "\(id)#\(g).\(s)", group: g, slot: s))
+                }
+            }
+        }
+        return units
+    }
+
+    public func unit(group: Int, slot: Int?) -> RequirementUnit {
+        RequirementUnit(key: slot.map { "\(id)#\(group).\($0)" } ?? "\(id)#\(group)", group: group, slot: slot)
+    }
+}
+
+extension MissionProgress {
+    public func has(_ unit: RequirementUnit) -> Bool { marks[unit.key]?.done ?? false }
+
+    /// 모은 묶음 수와 필요한 묶음 수. "아래 중 N장" 묶음은 N줄만 있으면 됩니다.
+    public func unitProgress(_ mission: Mission) -> (have: Int, need: Int) {
+        var have = 0, need = 0
+        for (g, group) in mission.groups.enumerated() {
+            if group.mix {
+                need += 1
+                if has(mission.unit(group: g, slot: nil)) { have += 1 }
+            } else {
+                let required = min(group.need ?? group.slots.count, group.slots.count)
+                let owned = group.slots.indices.filter { has(mission.unit(group: g, slot: $0)) }.count
+                need += required
+                have += min(owned, required)
+            }
+        }
+        return (have, need)
+    }
+
+    /// 모든 묶음을 모았는지.
+    public func hasAllUnits(_ mission: Mission) -> Bool {
+        let p = unitProgress(mission)
+        return p.need > 0 && p.have >= p.need
+    }
+
+    /// 미션 기록만 (보유 묶음 키 제외).
+    public var doneMissions: Set<String> { done.filter { !$0.contains("#") } }
+}

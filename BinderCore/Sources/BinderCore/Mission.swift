@@ -211,9 +211,10 @@ public struct MissionSet: Identifiable, Hashable, Codable, Sendable {
     public let name: String
     public var id: String { code }
 
-    /// "A 시리즈", "B 시리즈" … 특별 팩(SP1 등)은 "특별 팩".
+    /// "A 시리즈", "B 시리즈" … 특별 팩(SP1 등)은 "특별 팩", 여러 시리즈에 걸친 미션(MS)은 "여러 시리즈".
     public var series: String {
         if code.hasPrefix("SP") { return "특별 팩" }
+        if code == "MS" { return "여러 시리즈" }
         return code.first.map { "\($0) 시리즈" } ?? code
     }
 

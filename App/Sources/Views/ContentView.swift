@@ -526,6 +526,13 @@ struct MissionRow: View {
                             Text("달성")
                                 .font(.caption2.weight(.heavy))
                                 .foregroundStyle(Color.pokeGreen)
+                        } else {
+                            let owned = store.progress.unitProgress(mission)
+                            if owned.have > 0 {
+                                Text("모음 \(owned.have)/\(owned.need)")
+                                    .font(.caption2.weight(.heavy).monospacedDigit())
+                                    .foregroundStyle(Color.pokeGold)
+                            }
                         }
                     }
                     RewardStrip(rewards: mission.rewards)
