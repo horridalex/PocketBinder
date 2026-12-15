@@ -35,6 +35,8 @@ final class MissionStore: ObservableObject {
     private let defaults = UserDefaults.standard
     private static let progressKey = "missions"
     private static let documentKey = "missionsDocument"
+    /// 사용자가 iCloud 대신 기기 보관함을 직접 고른 경우 true.
+    private static let deviceChosenKey = "missionsDeviceChosen"
 
     private var fileURL: URL?
     private var accessing = false
@@ -88,6 +90,18 @@ final class MissionStore: ObservableObject {
     }
 
     func isDone(_ mission: Mission) -> Bool { progress.isDone(mission) }
+
+    /// 기본 저장 위치는 iCloud Drive 파일입니다. 아직 파일을 연결하지 않았고 기기 보관함을 직접 고르지도
+    /// 않았다면 iCloud 파일을 만들도록 안내합니다.
+    var needsCloudSetup: Bool {
+        location == .device && phase != .connecting && !defaults.bool(forKey: Self.deviceChosenKey)
+    }
+
+    /// iCloud 대신 이 기기에만 저장하기로 합니다. 다시 묻지 않습니다.
+    func preferDevice() {
+        defaults.set(true, forKey: Self.deviceChosenKey)
+        if location != .device { useDevice() } else { objectWillChange.send() }
+    }
 
     // MARK: - 시작과 저장 위치
 
