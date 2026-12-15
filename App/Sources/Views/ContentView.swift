@@ -250,6 +250,7 @@ struct MissionList: View {
     @Binding var query: MissionQuery
     @Binding var selection: Set<String>
     @Binding var showingSets: Bool
+    @State private var confirmAll: Bool?
 
     var body: some View {
         let groups = store.catalog.sets.compactMap { set -> MissionGroup? in
@@ -269,7 +270,10 @@ struct MissionList: View {
                     }
                 }
                 StatsCard(stats: stats, title: scopeTitle, locationText: store.locationText) { showingSets = true }
-                FilterBar(query: $query, count: missions.count, sets: store.catalog.sets)
+                FilterBar(query: $query, count: missions.count, sets: store.catalog.sets,
+                          remaining: missions.filter { !store.isDone($0) }.count,
+                          done: missions.filter { store.isDone($0) }.count,
+                          canEdit: store.canEdit) { done in confirmAll = done }
             }
             .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
             .listRowSeparator(.hidden)
@@ -306,9 +310,26 @@ struct MissionList: View {
             }
         }
         .listStyle(.insetGrouped)
+        .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirmAll != nil }, set: { if !$0 { confirmAll = nil } }),
+                            titleVisibility: .visible) {
+            if let done = confirmAll {
+                Button(done ? "모두 달성" : "모두 해제", role: done ? nil : .destructive) {
+                    Haptics.success()
+                    store.mark(Set(missions.map(\.id)), done: done)
+                }
+            }
+        } message: {
+            Text("지금 필터·검색에 보이는 미션에만 적용됩니다. 바로 뒤에 되돌릴 수 있습니다.")
+        }
         .navigationDestination(for: Mission.self) { mission in
             MissionDetail(mission: mission)
         }
+    }
+
+    private var confirmTitle: String {
+        guard let done = confirmAll else { return "" }
+        let count = missions.filter { store.isDone($0) != done }.count
+        return done ? "보이는 미션 \(count)개를 모두 달성으로 표시할까요?" : "보이는 미션 \(count)개의 달성 표시를 모두 지울까요?"
     }
 
     private var scopeTitle: String {
@@ -706,6 +727,10 @@ struct FilterBar: View {
     @Binding var query: MissionQuery
     let count: Int
     let sets: [MissionSet]
+    let remaining: Int
+    let done: Int
+    let canEdit: Bool
+    let markAll: (Bool) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -734,6 +759,20 @@ struct FilterBar: View {
                 }
                 Spacer()
                 Text("\(count)개").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                Menu {
+                    Button { markAll(true) } label: {
+                        Label("보이는 미션 모두 달성 (\(remaining))", systemImage: "checkmark.circle.fill")
+                    }
+                    .disabled(remaining == 0)
+                    Button(role: .destructive) { markAll(false) } label: {
+                        Label("보이는 미션 모두 해제 (\(done))", systemImage: "arrow.uturn.backward.circle")
+                    }
+                    .disabled(done == 0)
+                } label: {
+                    Label("모두 완료", systemImage: "checklist")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .disabled(!canEdit || count == 0)
             }
             .font(.subheadline)
         }
