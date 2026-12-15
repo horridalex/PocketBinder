@@ -14,6 +14,15 @@
       "appPermissions": {},
       "versions": [
         {
+          "version": "3.7",
+          "build": "16",
+          "date": "2026-12-15T14:53:13Z",
+          "size": 3098098,
+          "downloadURL": "https://github.com/horridalex/PocketBinder/releases/download/v3.7/PocketBinder-3.7-unsigned.ipa",
+          "localizedDescription": "확장팩 고르기를 두 단계 메뉴로 바꿨습니다. 먼저 A·B·C 시리즈나 특별 팩을 고르면 그 시리즈의 확장팩만 나옵니다. 확장팩이 골라져 있으면 그 시리즈 화면에서 바로 열리고 고른 확장팩이 맨 위에 보입니다. 시리즈 목록에는 시리즈별 달성 수와 지금 고른 확장팩 이름이 나옵니다.\n",
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "3.6",
           "build": "15",
           "date": "2026-12-15T14:39:03Z",
@@ -113,10 +122,10 @@
           "minOSVersion": "16.0"
         }
       ],
-      "version": "3.6",
-      "versionDate": "2026-12-15T14:39:03Z",
-      "size": 3085338,
-      "downloadURL": "https://github.com/horridalex/PocketBinder/releases/download/v3.6/PocketBinder-3.6-unsigned.ipa"
+      "version": "3.7",
+      "versionDate": "2026-12-15T14:53:13Z",
+      "size": 3098098,
+      "downloadURL": "https://github.com/horridalex/PocketBinder/releases/download/v3.7/PocketBinder-3.7-unsigned.ipa"
     }
   ]
 }
