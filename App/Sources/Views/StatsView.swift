@@ -143,68 +143,120 @@ struct SetProgressRow: View {
 }
 
 /// 확장팩 선택 창. 시리즈별로 묶고, 열 때 지금 고른 확장팩이 맨 위에 오도록 스크롤합니다.
+/// 확장팩 고르기. 먼저 시리즈(A·B·C·특별 팩)를 고르고, 그 안에서 확장팩을 고릅니다.
+/// 확장팩이 골라져 있으면 그 시리즈 화면에서 바로 열리고, 고른 확장팩이 보이도록 스크롤합니다.
 struct SetPickerSheet: View {
     @EnvironmentObject private var store: MissionStore
     @Environment(\.dismiss) private var dismiss
     @Binding var selection: String?
 
-    private static let allID = "__all__"
+    @State private var path: [String] = []
 
     var body: some View {
-        NavigationStack {
-            ScrollViewReader { proxy in
-                List {
-                    Section {
-                        Button { choose(nil) } label: {
-                            HStack {
-                                PokeBall(filled: selection == nil, size: 26)
-                                Text("전체 확장팩").font(.headline).foregroundStyle(.primary)
-                                Spacer()
-                                let stats = MissionStats(missions: store.catalog.missions, progress: store.progress)
-                                Text("\(stats.done)/\(stats.total)").font(.caption.weight(.bold).monospacedDigit()).foregroundStyle(.secondary)
-                            }
-                        }
-                        .id(Self.allID)
-                        .listRowBackground(Color.pokeSurface)
-                    }
-                    ForEach(store.catalog.series) { series in
-                        Section {
-                            ForEach(series.sets) { set in
-                                Button { choose(set.code) } label: {
-                                    SetProgressRow(set: set,
-                                                   stats: MissionStats(missions: store.catalog.missions(in: set.code), progress: store.progress),
-                                                   selected: selection == set.code)
-                                }
-                                .id(set.code)
-                                .listRowBackground(selection == set.code ? Color.pokeRed.opacity(0.08) : Color.pokeSurface)
-                            }
-                        } header: {
-                            Text(series.title).font(.subheadline.weight(.heavy)).foregroundStyle(.primary).textCase(nil)
+        NavigationStack(path: $path) {
+            List {
+                Section {
+                    Button { choose(nil) } label: {
+                        HStack {
+                            PokeBall(filled: selection == nil, size: 26)
+                            Text("전체 확장팩").font(.headline).foregroundStyle(.primary)
+                            Spacer()
+                            let stats = MissionStats(missions: store.catalog.missions, progress: store.progress)
+                            Text("\(stats.done)/\(stats.total)").font(.caption.weight(.bold).monospacedDigit()).foregroundStyle(.secondary)
                         }
                     }
+                    .listRowBackground(selection == nil ? Color.pokeRed.opacity(0.08) : Color.pokeSurface)
                 }
-                .listStyle(.insetGrouped)
-                .scrollContentBackground(.hidden)
-                .background(Color.pokeBackground)
-                .onAppear {
-                    let target = selection ?? Self.allID
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                        proxy.scrollTo(target, anchor: .top)
+                Section("시리즈") {
+                    ForEach(store.catalog.series) { series in
+                        NavigationLink(value: series.id) {
+                            SeriesRow(series: series, selection: selection)
+                        }
+                        .listRowBackground(series.sets.contains { $0.code == selection } ? Color.pokeRed.opacity(0.08) : Color.pokeSurface)
                     }
                 }
             }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(Color.pokeBackground)
             .navigationTitle("확장팩")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: String.self) { id in
+                if let series = store.catalog.series.first(where: { $0.id == id }) {
+                    seriesList(series)
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("닫기") { dismiss() } }
             }
         }
         .presentationDetents([.medium, .large])
+        .onAppear {
+            if let code = selection, let series = store.catalog.series.first(where: { $0.sets.contains { $0.code == code } }) {
+                path = [series.id]
+            }
+        }
+    }
+
+    private func seriesList(_ series: SetSeries) -> some View {
+        ScrollViewReader { proxy in
+            List {
+                ForEach(series.sets) { set in
+                    Button { choose(set.code) } label: {
+                        SetProgressRow(set: set,
+                                       stats: MissionStats(missions: store.catalog.missions(in: set.code), progress: store.progress),
+                                       selected: selection == set.code)
+                    }
+                    .id(set.code)
+                    .listRowBackground(selection == set.code ? Color.pokeRed.opacity(0.08) : Color.pokeSurface)
+                }
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(Color.pokeBackground)
+            .navigationTitle(series.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("닫기") { dismiss() } }
+            }
+            .onAppear {
+                guard let code = selection, series.sets.contains(where: { $0.code == code }) else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                    proxy.scrollTo(code, anchor: .top)
+                }
+            }
+        }
     }
 
     private func choose(_ code: String?) {
         Haptics.tap()
         selection = code
         dismiss()
+    }
+}
+
+/// 시리즈 한 줄: 이름, 확장팩 수, 달성 수, 지금 고른 확장팩.
+private struct SeriesRow: View {
+    @EnvironmentObject private var store: MissionStore
+    let series: SetSeries
+    let selection: String?
+
+    var body: some View {
+        let codes = Set(series.sets.map(\.code))
+        let stats = MissionStats(missions: store.catalog.missions.filter { codes.contains($0.set) }, progress: store.progress)
+        let chosen = series.sets.first { $0.code == selection }
+        HStack(spacing: 12) {
+            PokeBall(filled: chosen != nil, size: 26)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(series.title).font(.headline).foregroundStyle(.primary)
+                Text(chosen.map { "선택됨: \($0.name)" } ?? "확장팩 \(series.sets.count)개")
+                    .font(.caption)
+                    .foregroundStyle(chosen != nil ? Color.pokeRed : .secondary)
+                    .lineLimit(1)
+            }
+            Spacer()
+            Text("\(stats.done)/\(stats.total)").font(.caption.weight(.bold).monospacedDigit()).foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 2)
     }
 }
