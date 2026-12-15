@@ -13,34 +13,52 @@ public enum MissionKind: String, CaseIterable, Identifiable, Codable, Sendable {
     }
 }
 
-/// 조건에 쓰이는 카드 한 장. `id`는 "A1-094" 꼴입니다.
+/// 조건에 쓰이는 카드 한 장. 카드 표의 키(`id`)는 "A1-094" 꼴입니다.
 public struct CardInfo: Hashable, Codable, Sendable {
     public let name: String
-    /// ◇, ☆, ♛, ✦ 기호로 적은 희귀도.
+    /// ◆, ★, ♛, ✦ 기호로 적은 희귀도.
     public let rarity: String
     public let type: String
     /// Bulbapedia 이미지 파일 경로 ("e/e0/PikachuGeneticApex94.png").
     public let image: String?
+    /// TCGdex에 이미지가 있는 카드.
+    public let tcgdex: Bool
 
-    public init(name: String, rarity: String = "", type: String = "", image: String? = nil) {
+    public init(name: String, rarity: String = "", type: String = "", image: String? = nil, tcgdex: Bool = false) {
         self.name = name
         self.rarity = rarity
         self.type = type
         self.image = image
+        self.tcgdex = tcgdex
     }
 
-    private static let base = "https://archives.bulbagarden.net/media/upload/"
+    private enum CodingKeys: String, CodingKey { case name, rarity, type, image, tcgdex }
 
-    /// 목록용 작은 이미지.
-    public func thumbnailURL(width: Int = 240) -> URL? {
-        guard let image, let file = image.split(separator: "/").last else { return nil }
-        return URL(string: Self.base + "thumb/" + Self.escape(image) + "/\(width)px-" + Self.escape(String(file)))
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        rarity = try c.decodeIfPresent(String.self, forKey: .rarity) ?? ""
+        type = try c.decodeIfPresent(String.self, forKey: .type) ?? ""
+        image = try c.decodeIfPresent(String.self, forKey: .image)
+        tcgdex = try c.decodeIfPresent(Bool.self, forKey: .tcgdex) ?? false
     }
 
-    /// 원본 이미지.
-    public var imageURL: URL? {
-        guard let image else { return nil }
-        return URL(string: Self.base + Self.escape(image))
+    private static let bulbapedia = "https://archives.bulbagarden.net/media/upload/"
+
+    /// 이미지를 받을 주소. 앞에서부터 차례로 시도합니다 (TCGdex → Bulbapedia 작은 이미지 → 원본).
+    public func imageURLs(id: String, large: Bool = false) -> [URL] {
+        var urls: [URL?] = []
+        if tcgdex, let dash = id.lastIndex(of: "-") {
+            let set = id[..<dash], number = id[id.index(after: dash)...]
+            urls.append(URL(string: "https://assets.tcgdex.net/en/tcgp/\(set)/\(number)/\(large ? "high" : "low").webp"))
+        }
+        if let image, let file = image.split(separator: "/").last {
+            if !large {
+                urls.append(URL(string: Self.bulbapedia + "thumb/" + Self.escape(image) + "/240px-" + Self.escape(String(file))))
+            }
+            urls.append(URL(string: Self.bulbapedia + Self.escape(image)))
+        }
+        return urls.compactMap { $0 }
     }
 
     private static func escape(_ path: String) -> String {
@@ -193,10 +211,22 @@ public struct MissionSet: Identifiable, Hashable, Codable, Sendable {
     public let name: String
     public var id: String { code }
 
+    /// "A 시리즈", "B 시리즈" … 특별 팩(SP1 등)은 "특별 팩".
+    public var series: String {
+        if code.hasPrefix("SP") { return "특별 팩" }
+        return code.first.map { "\($0) 시리즈" } ?? code
+    }
+
     public init(code: String, name: String) {
         self.code = code
         self.name = name
     }
+}
+
+public struct SetSeries: Identifiable, Hashable, Sendable {
+    public let title: String
+    public let sets: [MissionSet]
+    public var id: String { title }
 }
 
 /// 앱에 포함된 미션 목록 (`missions.json`).
@@ -230,6 +260,18 @@ public struct MissionCatalog: Sendable {
     }
 
     public func setName(_ code: String) -> String { setNames[code] ?? code }
+
+    /// 확장팩을 시리즈별로 묶습니다. 시리즈 순서는 목록에 처음 나오는 순서이고 특별 팩은 맨 뒤입니다.
+    public var series: [SetSeries] {
+        var order: [String] = []
+        var grouped: [String: [MissionSet]] = [:]
+        for set in sets {
+            if grouped[set.series] == nil { order.append(set.series) }
+            grouped[set.series, default: []].append(set)
+        }
+        let sorted = order.filter { $0 != "특별 팩" } + order.filter { $0 == "특별 팩" }
+        return sorted.map { SetSeries(title: $0, sets: grouped[$0] ?? []) }
+    }
 
     public func card(_ id: String) -> CardInfo? { cards[id] }
 

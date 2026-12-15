@@ -3,6 +3,7 @@
 Usage:
     python3 scripts/build_missions.py download   # fetch wikitext into .missions-cache/
     python3 scripts/build_missions.py images     # resolve card image files, fetch reward icons
+    python3 scripts/build_missions.py tcgdex     # note which cards TCGdex has images for
     python3 scripts/build_missions.py build      # parse cache and write App/Resources/missions.json
 
 Each expansion page lists its missions in the "Missions" section: Themed Collections, with secret
@@ -38,7 +39,15 @@ SETS = [
     ('B4b', 'Deluxe Pack: Mega'), ('C1', 'Dual Fusion'), ('SP1', 'First Partners'),
 ]
 CODE = {name: code for code, name in SETS}
-RARITY = {'Diamond': '◇', 'Star': '☆', 'Crown': '♛', 'Shiny': '✦'}
+RARITY = {'Diamond': '◆', 'Star': '★', 'Crown': '♛', 'Shiny': '✦'}
+TCGDEX = CACHE / 'tcgdex.json'
+TCGDEX_SETS = ['A1', 'A1a', 'A2', 'A2a', 'A2b', 'A3', 'A3a', 'A3b', 'A4', 'A4a', 'B1', 'B1a', 'B2', 'B2a',
+               'A4b', 'B2b', 'B3', 'B3a', 'B3b', 'B4', 'B4a', 'B4b', 'C1']
+
+# Bulbapedia 표기가 게임 속 이름과 다른 미션. (확장팩, Bulbapedia 이름) → 게임 속 이름
+TITLE_FIXES = {
+    ('B3b', 'Collect ★ card!'): 'Collect 1 ★ card!',
+}
 
 
 def api(**params):
@@ -60,6 +69,22 @@ def download():
         (CACHE / f'{code}.json').write_text(json.dumps(data, ensure_ascii=False))
         print(code, data['title'], data.get('revid'))
         time.sleep(1)
+
+
+def tcgdex():
+    """Record which cards TCGdex has images for. The app tries TCGdex first, then Bulbapedia."""
+    found = {}
+    for code in TCGDEX_SETS:
+        request = urllib.request.Request(f'https://api.tcgdex.net/v2/en/sets/{code}', headers=AGENT)
+        try:
+            data = json.load(urllib.request.urlopen(request, timeout=40))
+        except Exception as error:
+            print(code, 'skipped', error)
+            continue
+        found[code] = sorted(c['localId'] for c in data.get('cards', []) if c.get('image'))
+        print(code, len(found[code]))
+        time.sleep(0.3)
+    TCGDEX.write_text(json.dumps(found))
 
 
 # ---------------------------------------------------------------- wikitext helpers
@@ -297,6 +322,7 @@ def collect_missions():
         merged = {}
         for named, secret in entries(section):
             title = render(named.get('collection', ''))
+            title = TITLE_FIXES.get((code, title), title)
             kind = 'secret' if secret else 'themed'
             rewards = parse_rewards(named.get('reward', ''), code)
             key = (kind, title)
@@ -444,6 +470,7 @@ def build():
     cards = catalog()
     missions = collect_missions()
     files = json.loads(IMAGES.read_text()) if IMAGES.exists() else {}
+    dex = {code: set(ids) for code, ids in (json.loads(TCGDEX.read_text()) if TCGDEX.exists() else {}).items()}
     table = {}
     for ref in referenced_cards(missions):
         code, number = ref.rsplit('-', 1)
@@ -451,6 +478,8 @@ def build():
         entry = dict(name=name or '', rarity=rar, type=kind)
         if ref in files:
             entry['image'] = files[ref]
+        if number in dex.get(code, ()):
+            entry['tcgdex'] = True
         table[ref] = entry
     for m in missions:
         for g in m['groups']:
@@ -476,8 +505,9 @@ def build():
         counts[m['set']][m['kind']] += 1
     for code, c in counts.items():
         print(code, c)
-    print('total', len(missions), 'cards', len(table), 'with image', sum('image' in c for c in table.values()))
+    print('total', len(missions), 'cards', len(table), 'with image', sum('image' in c for c in table.values()),
+          'tcgdex', sum('tcgdex' in c for c in table.values()))
 
 
 if __name__ == '__main__':
-    {'download': download, 'images': images, 'build': build}[sys.argv[1]]()
+    {'download': download, 'images': images, 'tcgdex': tcgdex, 'build': build}[sys.argv[1]]()

@@ -19,8 +19,20 @@ actor ImageStore {
         let configuration = URLSessionConfiguration.default
         configuration.timeoutIntervalForRequest = 25
         configuration.httpMaximumConnectionsPerHost = 6
-        configuration.httpAdditionalHeaders = ["User-Agent": "PocketBinder/3 (personal mission checker)"]
         session = URLSession(configuration: configuration)
+    }
+
+    /// 마지막으로 실패한 이유 (주소별). 확대 화면에 보여 줍니다.
+    private(set) var failures: [URL: String] = [:]
+
+    func failure(for url: URL) -> String? { failures[url] }
+
+    /// 주소를 차례로 시도해 처음 받아진 이미지를 돌려줍니다.
+    func image(from urls: [URL]) async -> UIImage? {
+        for url in urls {
+            if let image = await image(for: url) { return image }
+        }
+        return nil
     }
 
     func image(for url: URL) async -> UIImage? {
@@ -32,34 +44,55 @@ actor ImageStore {
             if let data = try? Data(contentsOf: file), let image = UIImage(data: data) {
                 return image.preparingForDisplay() ?? image
             }
-            guard let (data, response) = try? await session.data(from: url),
-                  (response as? HTTPURLResponse)?.statusCode == 200,
-                  let image = UIImage(data: data)
-            else { return nil }
+            let data: Data
+            let response: URLResponse
+            do {
+                (data, response) = try await session.data(from: url)
+            } catch {
+                await self.record(url, (error as? URLError).map { "네트워크 오류 \($0.code.rawValue)" } ?? "네트워크 오류")
+                return nil
+            }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard status == 200 else {
+                await self.record(url, "HTTP \(status)")
+                return nil
+            }
+            guard let image = UIImage(data: data) else {
+                await self.record(url, "이미지 형식 오류")
+                return nil
+            }
             try? data.write(to: file, options: .atomic)
             return image.preparingForDisplay() ?? image
         }
         running[url] = task
         let image = await task.value
         running[url] = nil
+        if image != nil { failures[url] = nil }
         if let image { memory.setObject(image, forKey: url as NSURL) }
         return image
     }
 
+    private func record(_ url: URL, _ reason: String) {
+        failures[url] = reason
+    }
+
     private static func fileName(for url: URL) -> String {
-        url.path.split(separator: "/").suffix(2).joined(separator: "_")
+        let host = url.host ?? ""
+        return ([host] + url.path.split(separator: "/").suffix(3).map(String.init)).joined(separator: "_")
     }
 }
 
-/// 카드 한 장의 이미지. 불러오지 못하면 카드 번호를 보여 줍니다.
+/// 카드 한 장의 이미지. TCGdex, Bulbapedia 순서로 받아 보고, 모두 실패하면 카드 번호를 보여 줍니다.
 struct CardImage: View {
     let id: String
     let card: CardInfo?
     var large = false
+    /// 모두 실패했을 때 이유를 알려 줍니다 (확대 화면용).
+    var onFailure: ((String) -> Void)?
     @State private var image: UIImage?
     @State private var failed = false
 
-    private var url: URL? { large ? card?.imageURL : card?.thumbnailURL() }
+    private var urls: [URL] { card?.imageURLs(id: id, large: large) ?? [] }
 
     var body: some View {
         ZStack {
@@ -68,13 +101,15 @@ struct CardImage: View {
                     .resizable()
                     .scaledToFit()
             } else {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color(.tertiarySystemFill))
+                RoundedRectangle(cornerRadius: large ? 16 : 7, style: .continuous)
+                    .fill(Color.secondary.opacity(0.12))
                     .overlay {
-                        if url == nil || failed {
+                        if urls.isEmpty || failed {
                             VStack(spacing: 4) {
-                                Image(systemName: "photo").foregroundStyle(.tertiary)
-                                Text(id).font(.caption2.monospaced()).foregroundStyle(.secondary)
+                                PokeBall(filled: false, size: large ? 44 : 22, background: .clear)
+                                Text(CardTile.label(id))
+                                    .font(.caption2.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(.secondary)
                             }
                         } else {
                             ProgressView()
@@ -83,14 +118,21 @@ struct CardImage: View {
             }
         }
         .aspectRatio(605.0 / 846.0, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: large ? 16 : 6, style: .continuous))
-        .task(id: url) {
-            guard let url else { return }
+        .clipShape(RoundedRectangle(cornerRadius: large ? 16 : 7, style: .continuous))
+        .task(id: urls) {
+            guard !urls.isEmpty else { return }
             failed = false
-            let loaded = await ImageStore.shared.image(for: url)
+            let loaded = await ImageStore.shared.image(from: urls)
             if Task.isCancelled { return }
             image = loaded
             failed = loaded == nil
+            if loaded == nil, let onFailure {
+                var reasons: [String] = []
+                for url in urls {
+                    reasons.append("\(url.host ?? ""): \(await ImageStore.shared.failure(for: url) ?? "실패")")
+                }
+                onFailure(reasons.joined(separator: "\n"))
+            }
         }
         .accessibilityLabel(card?.name ?? id)
     }
@@ -129,7 +171,7 @@ struct RewardIcon: View {
             } else {
                 Image(systemName: "gift.fill")
                     .font(.system(size: size * 0.7))
-                    .foregroundStyle(Color.binderAccent)
+                    .foregroundStyle(Color.pokeRed)
                     .frame(width: size, height: size)
             }
         }

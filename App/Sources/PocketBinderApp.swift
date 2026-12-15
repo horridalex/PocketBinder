@@ -6,14 +6,10 @@ struct PocketBinderApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            RootView()
                 .environmentObject(store)
-                .tint(Color.binderAccent)
+                .tint(Color.pokeRed)
                 .task { await store.start() }
         }
     }
-}
-
-extension Color {
-    static let binderAccent = Color(red: 0x51 / 255, green: 0x45 / 255, blue: 0xDC / 255)
 }

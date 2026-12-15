@@ -83,10 +83,23 @@ final class MissionQueryTests: XCTestCase {
     }
 
     func testCardImageURL() {
-        let card = CardInfo(name: "Pikachu", image: "e/e0/PikachuGeneticApex94.png")
-        XCTAssertEqual(card.thumbnailURL()?.absoluteString,
-                       "https://archives.bulbagarden.net/media/upload/thumb/e/e0/PikachuGeneticApex94.png/240px-PikachuGeneticApex94.png")
-        XCTAssertNil(CardInfo(name: "x").imageURL)
+        let card = CardInfo(name: "Pikachu", image: "e/e0/PikachuGeneticApex94.png", tcgdex: true)
+        XCTAssertEqual(card.imageURLs(id: "A1-094").map(\.absoluteString), [
+            "https://assets.tcgdex.net/en/tcgp/A1/094/low.webp",
+            "https://archives.bulbagarden.net/media/upload/thumb/e/e0/PikachuGeneticApex94.png/240px-PikachuGeneticApex94.png",
+            "https://archives.bulbagarden.net/media/upload/e/e0/PikachuGeneticApex94.png",
+        ])
+        XCTAssertEqual(card.imageURLs(id: "A1-094", large: true).first?.absoluteString,
+                       "https://assets.tcgdex.net/en/tcgp/A1/094/high.webp")
+        XCTAssertTrue(CardInfo(name: "x").imageURLs(id: "A1-001").isEmpty)
+    }
+
+    func testSeries() {
+        let catalog = MissionCatalog(sets: [MissionSet(code: "A1", name: "a"), MissionSet(code: "SP1", name: "s"),
+                                            MissionSet(code: "A1a", name: "b"), MissionSet(code: "B1", name: "c")],
+                                     missions: [])
+        XCTAssertEqual(catalog.series.map(\.title), ["A 시리즈", "B 시리즈", "특별 팩"])
+        XCTAssertEqual(catalog.series.first?.sets.map(\.code), ["A1", "A1a"])
     }
 
     func testStats() {
@@ -122,7 +135,7 @@ final class BundledMissionsTests: XCTestCase {
                 for slot in group.slots {
                     XCTAssertTrue(slot.text != nil || !slot.options.isEmpty, mission.id)
                     for card in slot.options.flatMap(\.cards) {
-                        XCTAssertNotNil(catalog.card(card)?.imageURL, "\(mission.id) \(card)")
+                        XCTAssertFalse(catalog.card(card)?.imageURLs(id: card).isEmpty ?? true, "\(mission.id) \(card)")
                     }
                 }
             }
@@ -141,5 +154,6 @@ final class BundledMissionsTests: XCTestCase {
         XCTAssertEqual(pikachu.options.last?.cards, ["A1-096", "A1-259", "A1-281", "A1-285"])
         let ruins = try XCTUnwrap(catalog.missions.first { $0.id == "A1a:themed:forgotten-ruins" })
         XCTAssertEqual(ruins.groups.map(\.need), [nil, 9])
+        XCTAssertNotNil(catalog.missions.first { $0.set == "B3b" && $0.title == "Collect 1 ★ card!" })
     }
 }

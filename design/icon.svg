@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2E3150"/>
+      <stop offset="1" stop-color="#11121C"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.42" r="0.55">
+      <stop offset="0" stop-color="#FF6B4A" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#FF6B4A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="red" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FF6A45"/>
+      <stop offset="1" stop-color="#D2250C"/>
+    </linearGradient>
+    <linearGradient id="white" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#D9DBE3"/>
+    </linearGradient>
+    <clipPath id="ball"><circle cx="512" cy="512" r="330"/></clipPath>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <rect width="1024" height="1024" fill="url(#glow)"/>
+  <!-- shadow -->
+  <ellipse cx="512" cy="880" rx="250" ry="34" fill="#000" opacity="0.35"/>
+  <g clip-path="url(#ball)">
+    <rect x="150" y="150" width="724" height="362" fill="url(#red)"/>
+    <rect x="150" y="512" width="724" height="362" fill="url(#white)"/>
+    <rect x="150" y="484" width="724" height="56" fill="#16171F"/>
+    <!-- gloss -->
+    <ellipse cx="400" cy="300" rx="120" ry="70" fill="#FFFFFF" opacity="0.28" transform="rotate(-30 400 300)"/>
+  </g>
+  <circle cx="512" cy="512" r="330" fill="none" stroke="#16171F" stroke-width="28"/>
+  <!-- center button -->
+  <circle cx="512" cy="512" r="118" fill="#16171F"/>
+  <circle cx="512" cy="512" r="88" fill="url(#white)"/>
+  <!-- check -->
+  <path d="M468 514 L500 548 L560 478" fill="none" stroke="#E3350D" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

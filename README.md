@@ -15,6 +15,7 @@ Feather의 Sources 탭에서 ＋를 누르고 아래 주소를 추가하세요.
 ## 데이터 저장
 
 - **iCloud 파일 연결(기본)**: 처음 열면 iCloud Drive에 기록 파일을 만들거나 기존 파일을 열도록 안내합니다. 메뉴에서도 iCloud Drive에 `PocketBinderMissions.json`을 새로 저장하거나 기존 파일을 열어 연결합니다. 두 기기에서 같은 파일을 열면 함께 쓸 수 있고, 다른 기기에서 바꾼 내용은 앱을 열 때와 사용 중 12초마다 반영됩니다. 저장 직전에 파일이 바뀌었으면 덮어쓰지 않고 충돌로 알려 줍니다.
+- **저장 상태 버튼**: 미션 탭 왼쪽 위에 저장 상태가 나옵니다. 구름 모양은 iCloud 파일에, 아이폰 모양은 이 기기에 저장 중이라는 뜻입니다. 누르면 파일을 바로 다시 읽고, 충돌이나 연결 끊김이 있으면 해결 방법을 엽니다.
 - **기기 보관함**: 안내에서 ‘이 기기에만 저장’을 고르면 이 기기에만 저장하고 다시 묻지 않습니다.
 - **자동 백업**: 저장할 때마다 파일 앱 › 나의 iPhone › 포켓 바인더 › `Backups` 폴더에 날짜별 백업(`Missions-날짜.json`)을 최근 14개까지 남깁니다.
 
@@ -28,11 +29,12 @@ Feather의 Sources 탭에서 ＋를 누르고 아래 주소를 추가하세요.
 
 ## 미션 목록 갱신
 
-`App/Resources/missions.json`과 보상 아이콘(`App/Resources/Rewards`)은 [Bulbapedia](https://bulbapedia.bulbagarden.net/)의 확장팩 문서(CC BY-NC-SA 2.5)에서 만듭니다. 카드 이미지는 앱에 넣지 않고, 처음 볼 때 Bulbapedia 이미지 서버에서 받아 기기에 저장합니다. 새 확장팩이 나오면 `scripts/build_missions.py`의 `SETS`에 추가하고 다음을 실행하세요.
+`App/Resources/missions.json`과 보상 아이콘(`App/Resources/Rewards`)은 [Bulbapedia](https://bulbapedia.bulbagarden.net/)의 확장팩 문서(CC BY-NC-SA 2.5)에서 만듭니다. 카드 이미지는 앱에 넣지 않고, 처음 볼 때 TCGdex(있는 카드만)나 Bulbapedia 이미지 서버에서 받아 기기에 저장합니다. 게임 속 이름과 Bulbapedia 표기가 다른 미션은 `TITLE_FIXES`에 적어 고칩니다. 새 확장팩이 나오면 `scripts/build_missions.py`의 `SETS`에 추가하고 다음을 실행하세요.
 
 ```sh
 python3 scripts/build_missions.py download   # 확장팩 문서
 python3 scripts/build_missions.py images     # 카드 이미지 파일 이름, 보상 아이콘
+python3 scripts/build_missions.py tcgdex     # TCGdex에 이미지가 있는 카드
 python3 scripts/build_missions.py build      # missions.json
 ```
 
