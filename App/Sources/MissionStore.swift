@@ -29,6 +29,8 @@ final class MissionStore: ObservableObject {
     @Published private(set) var location: Location?
     @Published private(set) var phase = Phase.connecting
     @Published var notice: String?
+    /// 닫을 때까지 떠 있는 오류 안내 (파일을 열지 못했을 때 등).
+    @Published var alert: String?
     /// 되돌릴 수 있는 마지막 일괄 작업의 이름.
     @Published private(set) var undoTitle: String?
 
@@ -137,17 +139,34 @@ final class MissionStore: ObservableObject {
         }
     }
 
-    /// 파일 선택기에서 고른 파일을 연결합니다.
+    /// 파일 선택기에서 고른 파일을 연결합니다. 기기 보관함에만 있던 달성 기록은 파일에 합칩니다.
     func open(_ url: URL) async {
-        guard !writing, !reading else { return }
+        // 읽기·저장이 끝날 때까지 잠깐 기다립니다 (최대 약 10초).
+        for _ in 0..<50 where writing || reading {
+            try? await Task.sleep(nanoseconds: 200_000_000)
+        }
+        guard !writing, !reading else {
+            alert = "다른 저장 작업이 끝나지 않았습니다. 잠시 뒤 다시 파일을 골라 주세요."
+            return
+        }
         let previous = phase
+        let deviceDone = location == .device ? progress.done : []
         phase = .connecting
         do {
             try await link(url)
             notice = nil
+            let extra = deviceDone.subtracting(progress.done)
+            if !extra.isEmpty {
+                edit { $0.done.formUnion(extra) }
+                undoBackup = nil
+                undoTitle = nil
+                notice = "\(url.lastPathComponent)에 연결했습니다. 이 기기에서 체크한 미션 \(extra.count)개를 합쳤습니다."
+            } else {
+                notice = "\(url.lastPathComponent)에 연결했습니다."
+            }
         } catch {
             phase = location == nil ? .disconnected("파일을 열지 못했습니다. 다른 파일을 고르거나 기기 보관함을 사용하세요.") : previous
-            notice = (error as? LocalizedError)?.errorDescription ?? "파일을 열지 못했습니다."
+            alert = (error as? LocalizedError)?.errorDescription ?? "파일을 열지 못했습니다."
         }
     }
 
@@ -161,7 +180,7 @@ final class MissionStore: ObservableObject {
             return
         }
         await open(url)
-        if isLinkedToFile { notice = "새 파일에 연결했습니다. 다른 기기에서도 이 파일을 열면 같이 쓸 수 있습니다." }
+        if isLinkedToFile, alert == nil { notice = "iCloud 파일에 연결했습니다. 다른 기기에서는 ‘이미 있는 파일 열기’로 이 파일을 고르세요." }
     }
 
     private func link(_ url: URL) async throws {
@@ -171,7 +190,10 @@ final class MissionStore: ObservableObject {
         do {
             let raw = try await Task.detached { try FileAccess.read(url) }.value
             guard let parsed = try? MissionProgress.parse(raw) else {
-                throw FileAccess.Failure(message: "미션 기록 파일이 아니거나 내용이 손상되었습니다. (카드 수량 파일은 열 수 없습니다.)")
+                if raw.contains("\"pocket-1\"") {
+                    throw FileAccess.Failure(message: "고른 파일은 예전 카드 수량 저장 파일이라 미션 기록으로 쓸 수 없습니다. 미션 기록은 ‘iCloud에 기록 파일 만들기’로 만든 PocketBinderMissions.json 파일입니다.")
+                }
+                throw FileAccess.Failure(message: "\(url.lastPathComponent)은(는) 미션 기록 파일이 아니거나 내용이 손상되었습니다. ‘iCloud에 기록 파일 만들기’로 만든 PocketBinderMissions.json 파일을 고르세요.")
             }
             let bookmark = try FileAccess.bookmark(for: url)
             releaseFile()

@@ -95,8 +95,17 @@ struct MissionsView: View {
             }
         }
         .fileImporter(isPresented: $showingFilePicker, allowedContentTypes: [.json]) { result in
-            guard case .success(let url) = result else { return }
-            Task { await store.open(url) }
+            switch result {
+            case .success(let url): Task { await store.open(url) }
+            case .failure(let error): store.alert = "파일을 열지 못했습니다. (\(error.localizedDescription))"
+            }
+        }
+        .alert("파일을 열지 못했습니다", isPresented: Binding(get: { store.alert != nil }, set: { if !$0 { store.alert = nil } })) {
+            Button("다른 파일 고르기") { store.alert = nil; showingFilePicker = true }
+            Button("새 기록 파일 만들기") { store.alert = nil; startExport(.linkCopy) }
+            Button("닫기", role: .cancel) { store.alert = nil }
+        } message: {
+            Text(store.alert ?? "")
         }
         .fileExporter(isPresented: $showingExporter, document: export?.file, contentType: .json,
                       defaultFilename: export?.filename) { result in
