@@ -31,6 +31,8 @@ final class MissionStore: ObservableObject {
     @Published var notice: String?
     /// 닫을 때까지 떠 있는 오류 안내 (파일을 열지 못했을 때 등).
     @Published var alert: String?
+    /// 마지막 읽기·저장 실패 이유.
+    @Published private(set) var lastError: String?
     /// 되돌릴 수 있는 마지막 일괄 작업의 이름.
     @Published private(set) var undoTitle: String?
 
@@ -93,6 +95,16 @@ final class MissionStore: ObservableObject {
 
     func isDone(_ mission: Mission) -> Bool { progress.isDone(mission) }
 
+    /// 목록 맨 위에 보여 줄 저장 문제. 없으면 nil.
+    var issue: String? {
+        switch phase {
+        case .disconnected(let message): return message
+        case .failed(let title): return [title, lastError].compactMap { $0 }.joined(separator: "\n")
+        case .conflict: return "다른 기기에서 파일을 고쳤습니다. 왼쪽 위 상태 버튼을 눌러 다시 읽거나 사본을 저장하세요."
+        default: return nil
+        }
+    }
+
     /// 기본 저장 위치는 iCloud Drive 파일입니다. 아직 파일을 연결하지 않았고 기기 보관함을 직접 고르지도
     /// 않았다면 iCloud 파일을 만들도록 안내합니다.
     var needsCloudSetup: Bool {
@@ -115,7 +127,7 @@ final class MissionStore: ObservableObject {
                 if let refreshed = resolved.refreshed { defaults.set(refreshed, forKey: Self.documentKey) }
                 try await link(resolved.url)
             } catch {
-                phase = .disconnected("연결했던 파일을 열지 못했습니다. 메뉴에서 파일을 다시 선택하거나 기기 보관함을 사용하세요.")
+                phase = .disconnected("연결했던 파일을 열지 못했습니다. \(Self.describe(error))")
             }
         } else {
             useDevice()
@@ -165,8 +177,8 @@ final class MissionStore: ObservableObject {
                 notice = "\(url.lastPathComponent)에 연결했습니다."
             }
         } catch {
-            phase = location == nil ? .disconnected("파일을 열지 못했습니다. 다른 파일을 고르거나 기기 보관함을 사용하세요.") : previous
-            alert = (error as? LocalizedError)?.errorDescription ?? "파일을 열지 못했습니다."
+            phase = location == nil ? .disconnected("고른 파일을 열지 못했습니다. \(Self.describe(error))") : previous
+            alert = Self.describe(error)
         }
     }
 
@@ -188,20 +200,31 @@ final class MissionStore: ObservableObject {
         reading = true
         defer { reading = false }
         do {
-            let raw = try await Task.detached { try FileAccess.read(url) }.value
+            var raw = try await Task.detached { try FileAccess.read(url) }.value
+            if raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                // 비어 있는 파일은 새 기록 파일로 씁니다.
+                raw = MissionProgress.empty.serialized()
+            }
             guard let parsed = try? MissionProgress.parse(raw) else {
                 if raw.contains("\"pocket-1\"") {
                     throw FileAccess.Failure(message: "고른 파일은 예전 카드 수량 저장 파일이라 미션 기록으로 쓸 수 없습니다. 미션 기록은 ‘iCloud에 기록 파일 만들기’로 만든 PocketBinderMissions.json 파일입니다.")
                 }
                 throw FileAccess.Failure(message: "\(url.lastPathComponent)은(는) 미션 기록 파일이 아니거나 내용이 손상되었습니다. ‘iCloud에 기록 파일 만들기’로 만든 PocketBinderMissions.json 파일을 고르세요.")
             }
-            let bookmark = try FileAccess.bookmark(for: url)
+            let bookmark = try? FileAccess.bookmark(for: url)
             releaseFile()
             fileURL = url
             accessing = started
-            defaults.set(bookmark, forKey: Self.documentKey)
+            if let bookmark {
+                defaults.set(bookmark, forKey: Self.documentKey)
+            } else {
+                // 북마크를 못 만들면 이번 실행 동안만 연결합니다.
+                defaults.removeObject(forKey: Self.documentKey)
+                notice = "파일에 연결했지만 다음 실행 때 자동으로 다시 열 수 없습니다. 앱을 다시 열면 파일을 한 번 더 골라 주세요."
+            }
             apply(parsed, raw: raw)
             location = .file(name: url.lastPathComponent)
+            lastError = nil
             phase = .idle("저장 준비 완료")
         } catch {
             if started { url.stopAccessingSecurityScopedResource() }
@@ -312,6 +335,7 @@ final class MissionStore: ObservableObject {
             phase = .idle("저장 완료")
         } catch {
             pending = true
+            lastError = Self.describe(error)
             phase = .failed("저장 실패 · 재시도")
         }
     }
@@ -341,6 +365,7 @@ final class MissionStore: ObservableObject {
                 phase = .idle("최신 상태")
             }
         } catch {
+            lastError = Self.describe(error)
             phase = .failed("읽기 실패 · 재시도")
         }
     }
@@ -355,4 +380,11 @@ final class MissionStore: ObservableObject {
     }
 
     func snapshot() -> String { progress.serialized() }
+
+    /// 오류를 사용자에게 보여 줄 문장으로 바꿉니다. 원인을 찾을 수 있게 오류 코드도 붙입니다.
+    static func describe(_ error: Error) -> String {
+        if let failure = error as? FileAccess.Failure { return failure.message }
+        let ns = error as NSError
+        return "\(ns.localizedDescription) (\(ns.domain) \(ns.code))"
+    }
 }

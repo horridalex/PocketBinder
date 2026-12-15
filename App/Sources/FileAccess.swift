@@ -16,9 +16,17 @@ enum FileAccess {
             result = Result { try decode(Data(contentsOf: readURL)) }
         }
         if let coordinatorError {
-            throw Failure(message: "파일을 읽지 못했습니다. 파일 앱에서 다운로드 상태를 확인하세요. (\(coordinatorError.localizedDescription))")
+            // 조정된 읽기가 안 되면 직접 한 번 더 읽어 봅니다.
+            if let data = try? Data(contentsOf: url), let text = try? decode(data) { return text }
+            throw Failure(message: "파일을 읽지 못했습니다. 파일 앱에서 이 파일을 한 번 눌러 내려받은 뒤 다시 골라 주세요. (\(coordinatorError.domain) \(coordinatorError.code): \(coordinatorError.localizedDescription))")
         }
-        return try result.get()
+        switch result {
+        case .success(let text): return text
+        case .failure(let error):
+            if let data = try? Data(contentsOf: url), let text = try? decode(data) { return text }
+            let ns = error as NSError
+            throw Failure(message: "파일을 읽지 못했습니다. (\(ns.domain) \(ns.code): \(ns.localizedDescription))")
+        }
     }
 
     static func write(_ text: String, to url: URL) throws {

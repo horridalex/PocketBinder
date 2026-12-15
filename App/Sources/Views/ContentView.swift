@@ -53,7 +53,14 @@ struct MissionsView: View {
 
         NavigationStack {
             MissionList(missions: missions, query: $query, selection: $selection,
-                        showingSetPicker: $showingSetPicker, confirmAll: $confirmAll)
+                        showingSetPicker: $showingSetPicker, confirmAll: $confirmAll,
+                        fixIssue: { action in
+                            switch action {
+                            case .open: openPicker()
+                            case .create: startExport(.linkCopy)
+                            case .device: store.preferDevice()
+                            }
+                        })
                 .environment(\.editMode, $editMode)
                 .navigationTitle(selecting ? (chosen.isEmpty ? "미션 선택" : "\(chosen.count)개 선택됨") : "미션 체크")
                 .navigationBarTitleDisplayMode(selecting ? .inline : .large)
@@ -314,6 +321,7 @@ struct MissionList: View {
     @Binding var selection: Set<String>
     @Binding var showingSetPicker: Bool
     @Binding var confirmAll: Bool?
+    let fixIssue: (CloudSetupSheet.Choice) -> Void
 
     var body: some View {
         let groups = store.catalog.sets.compactMap { set -> MissionGroup? in
@@ -322,6 +330,13 @@ struct MissionList: View {
         }
 
         List(selection: $selection) {
+            if let issue = store.issue {
+                Section {
+                    StorageIssueCard(message: issue, isConflict: store.phase == .conflict, fix: fixIssue)
+                }
+                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                .listRowBackground(Color.clear)
+            }
             Section {
                 FilterPanel(query: $query, missions: missions, showingSetPicker: $showingSetPicker, confirmAll: $confirmAll)
             }
@@ -363,6 +378,46 @@ struct MissionList: View {
         .navigationDestination(for: Mission.self) { mission in
             MissionDetail(mission: mission)
         }
+    }
+}
+
+/// 저장에 문제가 있을 때 목록 맨 위에 뜨는 안내. 이유와 해결 버튼을 함께 보여 줍니다.
+struct StorageIssueCard: View {
+    let message: String
+    let isConflict: Bool
+    let fix: (CloudSetupSheet.Choice) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("저장 위치 확인 필요", systemImage: "exclamationmark.triangle.fill")
+                .font(.headline)
+                .foregroundStyle(Color.orange)
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(.primary)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            if !isConflict {
+                HStack(spacing: 8) {
+                    Button { fix(.open) } label: {
+                        Label("파일 다시 고르기", systemImage: "folder").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    Button { fix(.create) } label: {
+                        Label("새 파일", systemImage: "icloud.and.arrow.up").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .font(.subheadline.weight(.semibold))
+                Button("이 기기에만 저장하기") { fix(.device) }
+                    .font(.footnote)
+                    .buttonStyle(.borderless)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.orange.opacity(0.35)))
     }
 }
 

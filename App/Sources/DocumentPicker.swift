@@ -79,7 +79,8 @@ enum DocumentPicker {
         private func complete(_ url: URL?) {
             guard !done else { return }
             done = true
-            DispatchQueue.main.async { self.finish(url) }
+            // 선택 창이 완전히 닫힌 뒤에 결과를 넘겨야 다음 안내 창이 뜰 수 있습니다.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self.finish(url) }
         }
     }
 }
