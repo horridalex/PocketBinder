@@ -3,11 +3,47 @@ import XCTest
 
 final class MissionProgressTests: XCTestCase {
     func testRoundTrip() throws {
-        let progress = MissionProgress(time: 42, done: ["B1:secret:mega-rising-museum-1", "A1:themed:first-choice"])
+        var progress = MissionProgress()
+        progress.set(["B1:secret:mega-rising-museum-1", "A1:themed:first-choice"], done: true, at: 42)
+        progress.set(["A1:themed:x"], done: true, at: 40)
+        progress.set(["A1:themed:x"], done: false, at: 50)
         let raw = progress.serialized()
-        XCTAssertEqual(raw, #"{"format":"missions-1","time":42,"done":{"A1:themed:first-choice":true,"B1:secret:mega-rising-museum-1":true}}"#)
+        XCTAssertEqual(raw, #"{"format":"missions-2","marks":{"A1:themed:first-choice":{"d":true,"t":42},"A1:themed:x":{"d":false,"t":50},"B1:secret:mega-rising-museum-1":{"d":true,"t":42}}}"#)
         XCTAssertEqual(try MissionProgress.parse(raw), progress)
+        XCTAssertEqual(progress.done, ["A1:themed:first-choice", "B1:secret:mega-rising-museum-1"])
         XCTAssertEqual(try MissionProgress.parse(MissionProgress.empty.serialized()), .empty)
+    }
+
+    func testReadsOldFormat() throws {
+        let old = try MissionProgress.parse(#"{"format":"missions-1","time":42,"done":{"A1:themed:first-choice":true}}"#)
+        XCTAssertEqual(old.done, ["A1:themed:first-choice"])
+        XCTAssertEqual(old.marks["A1:themed:first-choice"]?.time, 42)
+    }
+
+    func testEscapesIDs() throws {
+        var progress = MissionProgress()
+        progress.set(["B4a:themed:team-rocket's \"plan\""], done: true, at: 1)
+        XCTAssertEqual(try MissionProgress.parse(progress.serialized()), progress)
+    }
+
+    func testMergeFollowsLatestChange() {
+        var a = MissionProgress(), b = MissionProgress()
+        a.set(["m1", "m2"], done: true, at: 10)
+        b.set(["m1"], done: true, at: 5)
+        b.set(["m1"], done: false, at: 20)   // b에서 나중에 해제
+        b.set(["m3"], done: true, at: 15)
+        let merged = a.merged(with: b)
+        XCTAssertEqual(merged.done, ["m2", "m3"])
+        XCTAssertEqual(merged, b.merged(with: a), "merge order must not matter")
+        XCTAssertEqual(merged.merged(with: merged), merged)
+    }
+
+    func testSetOnlyChangesDifferentState() {
+        var progress = MissionProgress(time: 10, done: ["m1"])
+        XCTAssertEqual(progress.set(["m1", "m2"], done: true, at: 5), ["m2"])
+        XCTAssertEqual(progress.marks["m1"]?.time, 10)
+        XCTAssertEqual(progress.set(["m1"], done: false, at: 5), ["m1"])
+        XCTAssertGreaterThan(progress.marks["m1"]!.time, 10, "a change always moves time forward")
     }
 
     func testRejectsInvalidDocuments() {
@@ -16,12 +52,11 @@ final class MissionProgressTests: XCTestCase {
             "[]",
             #"{"format":"pocket-1","time":0,"bag":{},"wishes":{}}"#,
             #"{"format":"missions-1","time":1.5,"done":{}}"#,
-            #"{"format":"missions-1","time":true,"done":{}}"#,
-            #"{"format":"missions-1","time":0,"done":[]}"#,
-            #"{"format":"missions-1","time":0,"done":{"A1:themed:x":1}}"#,
             #"{"format":"missions-1","time":0,"done":{"A1:themed:x":false}}"#,
-            #"{"format":"missions-1","time":0,"done":{"":true}}"#,
-            #"{"format":"missions-1","time":0}"#,
+            #"{"format":"missions-2","marks":[]}"#,
+            #"{"format":"missions-2","marks":{"x":{"d":1,"t":0}}}"#,
+            #"{"format":"missions-2","marks":{"x":{"d":true}}}"#,
+            #"{"format":"missions-2","marks":{"":{"d":true,"t":0}}}"#,
         ]
         for raw in bad {
             XCTAssertThrowsError(try MissionProgress.parse(raw), raw)
@@ -29,7 +64,7 @@ final class MissionProgressTests: XCTestCase {
     }
 
     func testKeepsUnknownIDs() throws {
-        let progress = try MissionProgress.parse(#"{"format":"missions-1","time":1,"done":{"Z9:themed:removed":true}}"#)
+        let progress = try MissionProgress.parse(#"{"format":"missions-2","marks":{"Z9:themed:removed":{"d":true,"t":1}}}"#)
         XCTAssertEqual(progress.done, ["Z9:themed:removed"])
     }
 }

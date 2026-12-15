@@ -17,7 +17,9 @@ struct StatsView: View {
                     StatsHero(all: all, themed: themed, secret: secret)
                         .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                         .listRowBackground(Color.clear)
-                    Label(store.locationText, systemImage: store.isLinkedToFile ? "checkmark.icloud.fill" : "iphone")
+                    Label(store.isSyncEnabled ? "\(store.syncText) · GitHub Gist로 다른 기기와 자동으로 맞춥니다."
+                                              : "이 기기에만 저장 중 · 미션 탭 메뉴의 ‘기기 간 동기화’에서 다른 기기와 맞출 수 있습니다.",
+                          systemImage: store.isSyncEnabled ? "arrow.triangle.2.circlepath" : "iphone")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .listRowBackground(Color.clear)

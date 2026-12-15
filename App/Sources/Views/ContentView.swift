@@ -34,15 +34,11 @@ struct MissionsView: View {
     @State private var editMode = EditMode.inactive
     @State private var selection = Set<String>()
     @State private var showingSetPicker = false
-    @State private var showingFilePicker = false
-    @State private var exporting = false
-    @State private var confirmDevice = false
-    @State private var confirmReload = false
+    @State private var showingSync = false
     @State private var confirmAll: Bool?
-    @State private var showingCloudSetup = false
-    @State private var afterCloudSetup: CloudSetupSheet.Choice?
+    @AppStorage("syncPromptDismissed") private var syncPromptDismissed = false
 
-    private let ticker = Timer.publish(every: 12, on: .main, in: .common).autoconnect()
+    private let ticker = Timer.publish(every: 10, on: .main, in: .common).autoconnect()
 
     private var selecting: Bool { editMode.isEditing }
 
@@ -54,13 +50,9 @@ struct MissionsView: View {
         NavigationStack {
             MissionList(missions: missions, query: $query, selection: $selection,
                         showingSetPicker: $showingSetPicker, confirmAll: $confirmAll,
-                        fixIssue: { action in
-                            switch action {
-                            case .open: openPicker()
-                            case .create: startExport(.linkCopy)
-                            case .device: store.preferDevice()
-                            }
-                        })
+                        showSyncPrompt: !store.isSyncEnabled && !syncPromptDismissed,
+                        openSync: { showingSync = true },
+                        dismissSyncPrompt: { syncPromptDismissed = true })
                 .environment(\.editMode, $editMode)
                 .navigationTitle(selecting ? (chosen.isEmpty ? "미션 선택" : "\(chosen.count)개 선택됨") : "미션 체크")
                 .navigationBarTitleDisplayMode(selecting ? .inline : .large)
@@ -73,7 +65,7 @@ struct MissionsView: View {
                             }
                             .disabled(visible.isEmpty)
                         } else {
-                            SyncStatusButton(showingFilePicker: $showingFilePicker, confirmReload: $confirmReload)
+                            SyncStatusButton { showingSync = true }
                         }
                     }
                     ToolbarItemGroup(placement: .navigationBarTrailing) {
@@ -89,29 +81,26 @@ struct MissionsView: View {
                 .safeAreaInset(edge: .bottom) {
                     if selecting { selectionBar(chosen) }
                 }
+                .refreshable { await store.syncNow() }
                 .overlay { SnackbarHost(bottomPadding: selecting ? 84 : 12) }
         }
         .sheet(isPresented: $showingSetPicker) {
             SetPickerSheet(selection: $query.set)
         }
-        .sheet(isPresented: $showingCloudSetup, onDismiss: runCloudSetupChoice) {
-            CloudSetupSheet(hasRecords: !store.progress.done.isEmpty) { choice in
-                afterCloudSetup = choice
-                showingCloudSetup = false
-            }
+        .sheet(isPresented: $showingSync) {
+            SyncSheet()
         }
-        .onChange(of: showingFilePicker) { show in
-            // 여러 곳에서 showingFilePicker = true로 요청하면 UIKit 선택 창을 띄웁니다.
-            guard show else { return }
-            showingFilePicker = false
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { openPicker() }
-        }
-        .alert("파일을 열지 못했습니다", isPresented: Binding(get: { store.alert != nil }, set: { if !$0 { store.alert = nil } })) {
-            Button("다른 파일 고르기") { store.alert = nil; showingFilePicker = true }
-            Button("새 기록 파일 만들기") { store.alert = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { startExport(.linkCopy) } }
-            Button("닫기", role: .cancel) { store.alert = nil }
+        .alert("알림", isPresented: Binding(get: { store.alert != nil && !showingSync }, set: { if !$0 { store.alert = nil } })) {
+            Button("확인", role: .cancel) { store.alert = nil }
         } message: {
             Text(store.alert ?? "")
+        }
+        .confirmationDialog(importTitle, isPresented: Binding(get: { store.pendingImport != nil }, set: { if !$0 { store.pendingImport = nil } }),
+                            titleVisibility: .visible) {
+            Button("이 기기 기록과 합치기") { store.applyImport(merge: true) }
+            Button("백업 내용으로 바꾸기", role: .destructive) { store.applyImport(merge: false) }
+        } message: {
+            Text("합치면 백업에서 달성한 미션이 더해집니다. 바꾸면 이 기기 기록이 백업과 똑같아집니다. 어느 쪽이든 바로 뒤에 되돌릴 수 있습니다.")
         }
         .confirmationDialog(confirmAllTitle(missions), isPresented: Binding(get: { confirmAll != nil }, set: { if !$0 { confirmAll = nil } }),
                             titleVisibility: .visible) {
@@ -124,19 +113,6 @@ struct MissionsView: View {
         } message: {
             Text("지금 필터·검색에 보이는 미션에만 적용됩니다. 바로 뒤에 되돌릴 수 있습니다.")
         }
-        .confirmationDialog("이 기기에만 저장할까요?", isPresented: $confirmDevice, titleVisibility: .visible) {
-            Button("기기 보관함 사용") { store.preferDevice() }
-        } message: {
-            Text("연결한 파일과의 동기화를 끝내고, 이 기기에 따로 저장된 기록을 불러옵니다. 연결했던 파일은 그대로 남습니다.")
-        }
-        .confirmationDialog("파일을 다시 읽을까요?", isPresented: $confirmReload, titleVisibility: .visible) {
-            Button("이 기기 변경 버리고 다시 읽기", role: .destructive) { Task { await store.discardAndReload() } }
-            Button("사본 먼저 저장") { startExport(.copy) }
-        } message: {
-            Text("저장되지 않은 이 기기의 변경은 사라집니다.")
-        }
-        .onAppear { checkCloudSetup() }
-        .onChange(of: store.location) { _ in checkCloudSetup() }
         .onChange(of: query) { _ in
             // 필터·검색이 바뀌면 화면에서 사라진 미션은 선택에서 뺍니다.
             let ids = Set(query.apply(to: store.catalog, progress: store.progress).map(\.id))
@@ -146,34 +122,32 @@ struct MissionsView: View {
             if !canEdit { endSelection() }
         }
         .onChange(of: scenePhase) { phase in
-            if phase == .active { Task { await store.refresh() } }
+            if phase == .active { Task { await store.syncNow() } }
         }
         .onReceive(ticker) { _ in
-            if scenePhase == .active { Task { await store.refresh() } }
+            if scenePhase == .active { Task { await store.syncNow() } }
         }
     }
 
     // MARK: - 툴바
 
+    private var importTitle: String {
+        guard let candidate = store.pendingImport else { return "" }
+        return "\(candidate.name)을(를) 불러올까요? 이 기기에 없는 달성 기록 \(candidate.newCount)개"
+    }
+
     private var menu: some View {
         Menu {
-            Section("저장 위치") {
-                Button { showingFilePicker = true } label: { Label("iCloud 파일 열기…", systemImage: "folder") }
-                Button { startExport(.linkCopy) } label: { Label("iCloud에 새 파일로 저장하고 연결…", systemImage: "icloud.and.arrow.up") }
-                    .disabled(store.location == nil)
-                if store.location != .device {
-                    Button { if store.location == nil { store.preferDevice() } else { confirmDevice = true } } label: {
-                        Label("이 기기에만 저장", systemImage: "iphone")
-                    }
-                }
+            Button { showingSync = true } label: {
+                Label("기기 간 동기화…", systemImage: "arrow.triangle.2.circlepath")
             }
-            Section("기록") {
-                Button { startExport(.copy) } label: { Label("JSON 사본 저장…", systemImage: "doc.on.doc") }
-                    .disabled(store.location == nil)
-                if let title = store.undoTitle {
-                    Button(role: .destructive) { store.undoLast() } label: {
-                        Label("마지막 \(title) 되돌리기", systemImage: "arrow.uturn.backward")
-                    }
+            Section("백업 파일") {
+                Button { exportBackup() } label: { Label("백업 저장…", systemImage: "square.and.arrow.up") }
+                Button { importBackup() } label: { Label("백업 불러오기…", systemImage: "square.and.arrow.down") }
+            }
+            if let title = store.undoTitle {
+                Button(role: .destructive) { store.undoLast() } label: {
+                    Label("마지막 \(title) 되돌리기", systemImage: "arrow.uturn.backward")
                 }
             }
         } label: {
@@ -225,83 +199,53 @@ struct MissionsView: View {
         selection = []
     }
 
-    private func checkCloudSetup() {
-        guard store.needsCloudSetup, !showingCloudSetup, !exporting else { return }
-        showingCloudSetup = true
-    }
-
-    private func runCloudSetupChoice() {
-        guard let choice = afterCloudSetup else { return }
-        afterCloudSetup = nil
-        switch choice {
-        case .create: DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { startExport(.linkCopy) }
-        case .open: DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { openPicker() }
-        case .device: store.preferDevice()
+    private func exportBackup() {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        DocumentPicker.export(store.snapshot(), filename: "PocketBinderMissions-\(formatter.string(from: Date())).json") { url in
+            if url != nil { store.notice = "백업을 저장했습니다." }
         }
     }
 
-    private func openPicker() {
+    private func importBackup() {
         DocumentPicker.open { url in
             guard let url else { return }
-            Task { await store.open(url) }
-        }
-    }
-
-    private func startExport(_ kind: ExportJob.Kind) {
-        let job = ExportJob(kind: kind, file: TextFile(text: store.snapshot()))
-        exporting = true
-        DocumentPicker.export(job.file.text, filename: job.filename) { url in
-            exporting = false
-            guard let url else {
-                store.notice = "파일을 저장하지 않았습니다."
-                return
-            }
-            switch job.kind {
-            case .linkCopy: Task { await store.linkExported(url, expected: job.file.text) }
-            case .copy: store.notice = "사본을 저장했습니다."
-            }
+            store.readBackup(url)
         }
     }
 }
 
-/// 왼쪽 위 저장 상태. iCloud 파일이면 구름, 기기 보관함이면 아이폰 모양입니다.
-/// 누르면 파일을 다시 읽고, 충돌·연결 끊김이면 해결 방법을 엽니다.
+/// 왼쪽 위 동기화 상태. 누르면 동기화 설정을 엽니다.
 struct SyncStatusButton: View {
     @EnvironmentObject private var store: MissionStore
-    @Binding var showingFilePicker: Bool
-    @Binding var confirmReload: Bool
+    let open: () -> Void
 
     var body: some View {
-        Button {
-            switch store.phase {
-            case .conflict: confirmReload = true
-            case .disconnected: showingFilePicker = true
-            default: Task { await store.refresh(manual: true) }
-            }
-        } label: {
-            Label(store.statusText, systemImage: icon)
+        Button(action: open) {
+            Label(store.syncText, systemImage: icon)
                 .labelStyle(.titleAndIcon)
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(color)
         }
-        .disabled(store.phase == .connecting)
-        .accessibilityLabel("저장 상태: \(store.statusText)")
+        .accessibilityLabel("동기화 상태: \(store.syncText)")
     }
 
     private var icon: String {
-        switch store.phase {
-        case .connecting, .saving: return "arrow.triangle.2.circlepath"
-        case .conflict: return "exclamationmark.triangle.fill"
-        case .failed: return "exclamationmark.icloud"
-        case .disconnected: return "folder.badge.questionmark"
-        case .idle: return store.isLinkedToFile ? "checkmark.icloud" : "iphone"
+        switch store.sync {
+        case .off: return "iphone"
+        case .syncing: return "arrow.triangle.2.circlepath"
+        case .synced: return "checkmark.circle.fill"
+        case .offline: return "wifi.slash"
+        case .failed: return "exclamationmark.triangle.fill"
         }
     }
 
     private var color: Color {
-        switch store.phase {
-        case .conflict, .failed, .disconnected: return .orange
-        default: return store.isLinkedToFile ? .pokeGreen : .secondary
+        switch store.sync {
+        case .synced: return .pokeGreen
+        case .failed, .offline: return .orange
+        default: return .secondary
         }
     }
 }
@@ -321,7 +265,9 @@ struct MissionList: View {
     @Binding var selection: Set<String>
     @Binding var showingSetPicker: Bool
     @Binding var confirmAll: Bool?
-    let fixIssue: (CloudSetupSheet.Choice) -> Void
+    let showSyncPrompt: Bool
+    let openSync: () -> Void
+    let dismissSyncPrompt: () -> Void
 
     var body: some View {
         let groups = store.catalog.sets.compactMap { set -> MissionGroup? in
@@ -332,7 +278,16 @@ struct MissionList: View {
         List(selection: $selection) {
             if let issue = store.issue {
                 Section {
-                    StorageIssueCard(message: issue, isConflict: store.phase == .conflict, fix: fixIssue)
+                    NoticeCard(icon: "exclamationmark.triangle.fill", tint: .orange, title: "동기화 확인 필요", message: issue,
+                               action: "동기화 설정 열기", perform: openSync)
+                }
+                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                .listRowBackground(Color.clear)
+            } else if showSyncPrompt {
+                Section {
+                    NoticeCard(icon: "arrow.triangle.2.circlepath", tint: .pokeRed, title: "다른 기기와 실시간 동기화",
+                               message: "GitHub 토큰을 한 번 넣으면 아이폰·아이패드의 기록이 자동으로 맞춰집니다.",
+                               action: "설정하기", perform: openSync, dismiss: dismissSyncPrompt)
                 }
                 .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                 .listRowBackground(Color.clear)
@@ -381,43 +336,45 @@ struct MissionList: View {
     }
 }
 
-/// 저장에 문제가 있을 때 목록 맨 위에 뜨는 안내. 이유와 해결 버튼을 함께 보여 줍니다.
-struct StorageIssueCard: View {
+/// 목록 맨 위에 뜨는 안내 카드.
+struct NoticeCard: View {
+    let icon: String
+    let tint: Color
+    let title: String
     let message: String
-    let isConflict: Bool
-    let fix: (CloudSetupSheet.Choice) -> Void
+    let action: String
+    let perform: () -> Void
+    var dismiss: (() -> Void)?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("저장 위치 확인 필요", systemImage: "exclamationmark.triangle.fill")
-                .font(.headline)
-                .foregroundStyle(Color.orange)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label(title, systemImage: icon)
+                    .font(.headline)
+                    .foregroundStyle(tint)
+                Spacer()
+                if let dismiss {
+                    Button(action: dismiss) { Image(systemName: "xmark").font(.footnote.weight(.bold)) }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("닫기")
+                }
+            }
             Text(message)
                 .font(.subheadline)
                 .foregroundStyle(.primary)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
-            if !isConflict {
-                HStack(spacing: 8) {
-                    Button { fix(.open) } label: {
-                        Label("파일 다시 고르기", systemImage: "folder").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    Button { fix(.create) } label: {
-                        Label("새 파일", systemImage: "icloud.and.arrow.up").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                }
-                .font(.subheadline.weight(.semibold))
-                Button("이 기기에만 저장하기") { fix(.device) }
-                    .font(.footnote)
-                    .buttonStyle(.borderless)
+            Button(action: perform) {
+                Text(action).font(.subheadline.weight(.bold)).frame(maxWidth: .infinity, minHeight: 40)
             }
+            .buttonStyle(.borderedProminent)
+            .tint(tint)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.orange.opacity(0.35)))
+        .background(tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(tint.opacity(0.3)))
     }
 }
 

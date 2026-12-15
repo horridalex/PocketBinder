@@ -4,33 +4,35 @@ import SwiftUI
 
 /// 미션 달성 기록을 관리합니다.
 ///
-/// 기록은 기기(UserDefaults `missions`)에 자동 저장하고, 저장할 때마다 Documents/Backups에 날짜별 백업을 남깁니다.
-/// 직접 서명한 앱은 iCloud Drive 파일을 원래 위치에서 계속 열어 둘 권한을 받지 못하므로, iCloud에는
-/// 백업 사본을 저장하고 다른 기기에서 그 사본을 불러와 합치는 방식으로 씁니다.
+/// 기록은 기기(UserDefaults `missions`)에 바로 저장하고, 저장할 때마다 Documents/Backups에 날짜별 백업을 남깁니다.
+/// GitHub 토큰을 넣으면 비공개 Gist 하나로 기기끼리 동기화합니다.
+/// - 바꿀 때마다 곧바로 올립니다.
+/// - 앱을 열거나 앞으로 가져올 때, 그리고 쓰는 동안 10초마다 최신 기록을 받아 옵니다.
+/// - 미션마다 더 최근에 바꾼 쪽을 따라 합칩니다.
 ///
 /// 1.x·2.x의 카드 수량 데이터(`collection`, `document` 키)는 건드리지 않습니다.
 @MainActor
 final class MissionStore: ObservableObject {
-    enum Phase: Equatable {
-        case loading
-        case idle(String)
+    enum SyncState: Equatable {
+        case off
+        case syncing
+        case synced(Date)
+        case offline
         case failed(String)
     }
 
-    /// 불러온 백업. 합칠지 바꿀지 고르기 전까지 들고 있습니다.
+    /// 불러온 백업 파일. 합칠지 바꿀지 고르기 전까지 들고 있습니다.
     struct ImportCandidate: Identifiable {
         let id = UUID()
         let name: String
         let progress: MissionProgress
-        /// 이 기기에 없는 달성 기록 수.
         let newCount: Int
-        /// 백업에는 없고 이 기기에만 있는 달성 기록 수.
-        let localOnlyCount: Int
     }
 
     @Published private(set) var progress = MissionProgress.empty
     let catalog: MissionCatalog
-    @Published private(set) var phase = Phase.loading
+    @Published private(set) var loaded = false
+    @Published private(set) var sync = SyncState.off
     @Published var notice: String?
     @Published var alert: String?
     @Published var pendingImport: ImportCandidate?
@@ -39,10 +41,20 @@ final class MissionStore: ObservableObject {
 
     private let defaults = UserDefaults.standard
     private static let progressKey = "missions"
+    private static let gistKey = "syncGistID"
     /// 3.2~3.5에서 쓰던 iCloud 파일 북마크. 남아 있으면 정리합니다.
     private static let documentKey = "missionsDocument"
     private static let deviceChosenKey = "missionsDeviceChosen"
+
     private var undoBackup: MissionProgress?
+    private var token: String?
+    private var gistID: String?
+    /// 마지막으로 받은(또는 올린) Gist 내용과 ETag. 바뀌지 않았으면 다시 받지 않습니다.
+    private var remote: MissionProgress?
+    private var etag: String?
+    private var running = false
+    private var again = false
+    private var scheduled: Task<Void, Never>?
 
     init() {
         let url = Bundle.main.url(forResource: "missions", withExtension: "json")
@@ -52,83 +64,90 @@ final class MissionStore: ObservableObject {
 
     // MARK: - 상태
 
-    var canEdit: Bool {
-        if case .loading = phase { return false }
-        return true
-    }
+    var canEdit: Bool { loaded }
+    var isSyncEnabled: Bool { token != nil && gistID != nil }
 
-    var statusText: String {
-        switch phase {
-        case .loading: return "불러오는 중…"
-        case .idle(let text): return text
-        case .failed(let text): return text
+    var syncText: String {
+        switch sync {
+        case .off: return "이 기기에만 저장"
+        case .syncing: return "동기화 중…"
+        case .synced(let date): return "동기화됨 · " + Self.relative(date)
+        case .offline: return "오프라인 · 기기에 저장됨"
+        case .failed: return "동기화 오류"
         }
     }
 
-    var locationText: String {
-        "이 기기에 자동 저장 · 날짜별 백업은 파일 앱 › 나의 iPhone › 포켓 바인더 › Backups. 다른 기기와 맞추려면 메뉴에서 iCloud에 백업을 저장하고 다른 기기에서 불러오세요."
-    }
-
     var issue: String? {
-        if case .failed(let text) = phase { return text }
+        if case .failed(let message) = sync { return message }
         return nil
     }
 
     func isDone(_ mission: Mission) -> Bool { progress.isDone(mission) }
 
+    private static func relative(_ date: Date) -> String {
+        let seconds = Int(Date().timeIntervalSince(date))
+        if seconds < 60 { return "방금" }
+        if seconds < 3600 { return "\(seconds / 60)분 전" }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "ko_KR")
+        formatter.dateFormat = "M월 d일 HH:mm"
+        return formatter.string(from: date)
+    }
+
     // MARK: - 시작
 
     func start() async {
-        guard phase == .loading else { return }
+        guard !loaded else { return }
         let raw = defaults.string(forKey: Self.progressKey) ?? MissionProgress.empty.serialized()
-        var loaded = (try? MissionProgress.parse(raw)) ?? .empty
+        var local = (try? MissionProgress.parse(raw)) ?? .empty
         if (try? MissionProgress.parse(raw)) == nil {
             notice = "기기에 저장된 기록을 읽지 못했습니다. 메뉴의 ‘백업 불러오기’로 Backups 폴더의 파일을 불러오세요."
         }
-
-        // iCloud 파일에 연결해 쓰던 기록은 기기 백업(Backups)에 남아 있으니, 가장 최근 백업과 합칩니다.
+        // iCloud 파일에 연결해 쓰던 기록은 기기 백업(Backups)에 남아 있으니 가장 최근 백업과 합칩니다.
         if defaults.data(forKey: Self.documentKey) != nil {
             defaults.removeObject(forKey: Self.documentKey)
             defaults.removeObject(forKey: Self.deviceChosenKey)
-            if let latest = Backups.latest(), latest.time >= loaded.time || !latest.done.isSubset(of: loaded.done) {
-                loaded.done.formUnion(latest.done)
-                loaded.time = max(loaded.time, latest.time)
-            }
-            notice = "iCloud 파일 연결 대신 기기 저장으로 바꿨습니다. 다른 기기와는 메뉴의 iCloud 백업으로 맞춰 주세요."
+            if let latest = Backups.latest() { local = local.merged(with: latest) }
         }
-
-        progress = loaded
-        save()
-        phase = .idle("기기에 저장됨")
+        progress = local
+        saveLocal()
+        token = Keychain.load()
+        gistID = defaults.string(forKey: Self.gistKey)
+        loaded = true
+        if isSyncEnabled { await syncNow() }
     }
 
     // MARK: - 편집
 
     func toggle(_ mission: Mission) {
-        edit { progress in
-            if progress.done.contains(mission.id) { progress.done.remove(mission.id) } else { progress.done.insert(mission.id) }
-        }
+        edit { $0.set([mission.id], done: !$0.isDone(mission), at: Self.now()) }
     }
 
     /// 선택한 미션을 한꺼번에 달성(또는 미달성)으로 바꿉니다. 실제로 바뀐 개수를 돌려줍니다.
     @discardableResult
     func mark(_ ids: Set<String>, done: Bool) -> Int {
-        let targets = done ? ids.subtracting(progress.done) : ids.intersection(progress.done)
-        guard !targets.isEmpty, canEdit else { return 0 }
+        guard canEdit else { return 0 }
         let before = progress
-        edit { progress in
-            if done { progress.done.formUnion(targets) } else { progress.done.subtract(targets) }
-        }
+        var changed = Set<String>()
+        edit { changed = $0.set(ids, done: done, at: Self.now()) }
+        guard !changed.isEmpty else { return 0 }
         undoBackup = before
         undoTitle = done ? "일괄 달성" : "일괄 해제"
-        notice = done ? "미션 \(targets.count)개를 달성으로 표시했습니다." : "미션 \(targets.count)개의 달성 표시를 지웠습니다."
-        return targets.count
+        notice = done ? "미션 \(changed.count)개를 달성으로 표시했습니다." : "미션 \(changed.count)개의 달성 표시를 지웠습니다."
+        return changed.count
     }
 
     func undoLast() {
         guard let backup = undoBackup, canEdit else { return }
         let title = undoTitle ?? "작업"
-        edit { $0 = backup }
+        // 되돌리는 것도 새 변경으로 기록해야 다른 기기에도 전해집니다.
+        let now = Self.now()
+        edit { progress in
+            let ids = Set(progress.marks.keys).union(backup.marks.keys)
+            let doneBefore = ids.filter { backup.marks[$0]?.done == true }
+            progress.set(doneBefore, done: true, at: now)
+            progress.set(ids.subtracting(doneBefore), done: false, at: now)
+        }
         undoBackup = nil
         undoTitle = nil
         notice = "\(title)를 되돌렸습니다."
@@ -138,23 +157,124 @@ final class MissionStore: ObservableObject {
         guard canEdit else { return }
         var next = progress
         body(&next)
-        next.time = Int64(Date().timeIntervalSince1970 * 1000)
+        guard next != progress else { return }
         progress = next
-        save()
+        saveLocal()
+        scheduleSync(after: 0.4)
     }
 
-    private func save() {
+    private func saveLocal() {
         let raw = progress.serialized()
         defaults.set(raw, forKey: Self.progressKey)
         Backups.save(raw)
-        phase = .idle("기기에 저장됨")
     }
 
-    // MARK: - 백업
+    private static func now() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+
+    // MARK: - 동기화
+
+    /// 잠깐 기다렸다가 동기화합니다. 연달아 바꾸면 한 번에 올립니다.
+    func scheduleSync(after delay: Double = 0) {
+        guard isSyncEnabled else { return }
+        scheduled?.cancel()
+        scheduled = Task { [weak self] in
+            if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
+            guard !Task.isCancelled else { return }
+            await self?.syncNow()
+        }
+    }
+
+    /// 최신 기록을 받아 합치고, 이 기기에만 있는 변경이 있으면 올립니다.
+    func syncNow() async {
+        guard loaded, let token, let gistID else { return }
+        if running { again = true; return }
+        running = true
+        defer { running = false }
+        if case .synced = sync {} else { sync = .syncing }
+        let client = GistClient(token: token)
+        do {
+            repeat {
+                again = false
+                var latest = remote
+                switch try await client.fetch(gistID, etag: etag) {
+                case .notModified:
+                    break
+                case .content(let text, let tag):
+                    etag = tag
+                    if let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        guard let parsed = try? MissionProgress.parse(text) else {
+                            throw GistClient.Failure.invalid("Gist의 기록 파일 내용이 올바르지 않습니다. Gist에서 \(GistClient.fileName)을 확인해 주세요.")
+                        }
+                        latest = parsed
+                    } else {
+                        latest = .empty
+                    }
+                    remote = latest
+                }
+                let base = latest ?? .empty
+                let merged = progress.merged(with: base)
+                if merged != progress {
+                    progress = merged
+                    saveLocal()
+                }
+                if merged != base {
+                    try await client.write(gistID, content: merged.serialized())
+                    remote = merged
+                    etag = nil  // 올린 뒤에는 다음에 새로 받아 확인합니다.
+                }
+            } while again
+            sync = .synced(Date())
+        } catch let failure as GistClient.Failure {
+            sync = failure.isOffline ? .offline : .failed(failure.errorDescription ?? "동기화 오류")
+            if case .notFound = failure { self.gistID = nil; defaults.removeObject(forKey: Self.gistKey); remote = nil; etag = nil }
+        } catch {
+            sync = .failed(Self.describe(error))
+        }
+    }
+
+    /// 토큰으로 동기화를 켭니다. 이미 동기화용 Gist가 있으면 그것을 쓰고, 없으면 새로 만듭니다.
+    func connect(token raw: String) async -> Bool {
+        let token = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty else { alert = "토큰을 붙여 넣어 주세요."; return false }
+        sync = .syncing
+        do {
+            let id = try await GistClient(token: token).findOrCreate(initial: progress.serialized())
+            guard Keychain.save(token) else { throw GistClient.Failure.invalid("토큰을 키체인에 저장하지 못했습니다.") }
+            self.token = token
+            gistID = id
+            defaults.set(id, forKey: Self.gistKey)
+            remote = nil
+            etag = nil
+            await syncNow()
+            if case .synced = sync {
+                notice = "동기화를 켰습니다. 다른 기기에서도 같은 토큰을 넣으면 같은 기록을 씁니다."
+                return true
+            }
+            return false
+        } catch {
+            sync = isSyncEnabled ? .failed(Self.describe(error)) : .off
+            alert = Self.describe(error)
+            return false
+        }
+    }
+
+    func disconnect() {
+        scheduled?.cancel()
+        Keychain.delete()
+        token = nil
+        gistID = nil
+        remote = nil
+        etag = nil
+        defaults.removeObject(forKey: Self.gistKey)
+        sync = .off
+        notice = "동기화를 껐습니다. 기록은 이 기기에 그대로 있습니다."
+    }
+
+    // MARK: - 백업 파일
 
     func snapshot() -> String { progress.serialized() }
 
-    /// 백업 사본을 읽어 합칠지 바꿀지 묻습니다. `url`은 앱으로 복사된 파일입니다.
+    /// 백업 사본을 읽어 합칠지 바꿀지 묻습니다.
     func readBackup(_ url: URL) {
         let started = url.startAccessingSecurityScopedResource()
         defer { if started { url.stopAccessingSecurityScopedResource() } }
@@ -166,16 +286,13 @@ final class MissionStore: ObservableObject {
             return
         }
         guard let parsed = try? MissionProgress.parse(raw) else {
-            if raw.contains("\"pocket-1\"") {
-                alert = "고른 파일은 예전 카드 수량 저장 파일이라 미션 기록으로 쓸 수 없습니다."
-            } else {
-                alert = "\(url.lastPathComponent)은(는) 미션 기록 파일이 아니거나 내용이 손상되었습니다."
-            }
+            alert = raw.contains("\"pocket-1\"")
+                ? "고른 파일은 예전 카드 수량 저장 파일이라 미션 기록으로 쓸 수 없습니다."
+                : "\(url.lastPathComponent)은(는) 미션 기록 파일이 아니거나 내용이 손상되었습니다."
             return
         }
         pendingImport = ImportCandidate(name: url.lastPathComponent, progress: parsed,
-                                        newCount: parsed.done.subtracting(progress.done).count,
-                                        localOnlyCount: progress.done.subtracting(parsed.done).count)
+                                        newCount: parsed.done.subtracting(progress.done).count)
     }
 
     /// 불러온 백업을 합치거나(`merge`), 이 기기 기록을 백업 내용으로 바꿉니다. 되돌릴 수 있습니다.
@@ -183,17 +300,19 @@ final class MissionStore: ObservableObject {
         guard let candidate = pendingImport else { return }
         pendingImport = nil
         let before = progress
+        let now = Self.now()
         edit { progress in
-            if merge { progress.done.formUnion(candidate.progress.done) } else { progress.done = candidate.progress.done }
+            progress.set(candidate.progress.done, done: true, at: now)
+            if !merge { progress.set(progress.done.subtracting(candidate.progress.done), done: false, at: now) }
         }
         undoBackup = before
         undoTitle = "불러오기"
         notice = merge ? "백업을 합쳤습니다. 새로 달성 표시한 미션 \(candidate.newCount)개." : "백업 내용으로 바꿨습니다."
     }
 
-    /// 오류를 사용자에게 보여 줄 문장으로 바꿉니다. 원인을 찾을 수 있게 오류 코드도 붙입니다.
+    /// 오류를 사용자에게 보여 줄 문장으로 바꿉니다.
     static func describe(_ error: Error) -> String {
-        if let failure = error as? FileAccess.Failure { return failure.message }
+        if let failure = error as? LocalizedError, let text = failure.errorDescription { return text }
         let ns = error as NSError
         return "\(ns.localizedDescription) (\(ns.domain) \(ns.code))"
     }

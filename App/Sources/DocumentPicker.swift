@@ -7,9 +7,9 @@ import UniformTypeIdentifiers
 /// 경우가 있어, UIKit 선택 창을 맨 위 화면에서 띄우고 결과를 받습니다.
 @MainActor
 enum DocumentPicker {
-    /// 기존 파일을 엽니다. 회색으로 막히지 않도록 모든 파일을 보여 주고, 내용은 열 때 확인합니다.
+    /// 파일 사본을 가져옵니다. 직접 서명한 앱은 원래 위치의 파일을 열 권한을 받지 못해 사본으로 가져옵니다.
     static func open(_ completion: @escaping (URL?) -> Void) {
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json, .data], asCopy: false)
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json, .data], asCopy: true)
         picker.allowsMultipleSelection = false
         present(picker, completion: completion)
     }
@@ -25,8 +25,7 @@ enum DocumentPicker {
             completion(nil)
             return
         }
-        // asCopy: false는 임시 파일을 고른 위치로 옮기고, 옮긴 파일의 주소를 돌려줍니다.
-        let picker = UIDocumentPickerViewController(forExporting: [file], asCopy: false)
+        let picker = UIDocumentPickerViewController(forExporting: [file], asCopy: true)
         present(picker) { url in
             try? FileManager.default.removeItem(at: folder)
             completion(url)
