@@ -1,0 +1,5 @@
+__pycache__/
+*.ipa
+*.p12
+*.mobileprovision
+PocketBinder.json
