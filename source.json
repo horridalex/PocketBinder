@@ -14,6 +14,15 @@
       "appPermissions": {},
       "versions": [
         {
+          "version": "3.8",
+          "build": "17",
+          "date": "2026-12-15T15:11:49Z",
+          "size": 3098079,
+          "downloadURL": "https://github.com/horridalex/PocketBinder/releases/download/v3.8/PocketBinder-3.8-unsigned.ipa",
+          "localizedDescription": "미션 이름에 붙어 있던 Bulbapedia 메모(예: Garden of Smiling Flowers 2의 “available since June 26, 2025”)를 뺐습니다. 달성 기록은 그대로 유지됩니다.\n",
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "3.7",
           "build": "16",
           "date": "2026-12-15T14:53:13Z",
@@ -122,10 +131,10 @@
           "minOSVersion": "16.0"
         }
       ],
-      "version": "3.7",
-      "versionDate": "2026-12-15T14:53:13Z",
-      "size": 3098098,
-      "downloadURL": "https://github.com/horridalex/PocketBinder/releases/download/v3.7/PocketBinder-3.7-unsigned.ipa"
+      "version": "3.8",
+      "versionDate": "2026-12-15T15:11:49Z",
+      "size": 3098079,
+      "downloadURL": "https://github.com/horridalex/PocketBinder/releases/download/v3.8/PocketBinder-3.8-unsigned.ipa"
     }
   ]
 }
