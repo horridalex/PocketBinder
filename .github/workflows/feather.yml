@@ -1,0 +1,33 @@
+name: Publish Feather source
+on:
+  release:
+    types: [published, edited, released]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: feather
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Verify IPA and generate source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/release.json"
+          asset=$(jq -er '[.assets[] | select(.name | ascii_downcase | endswith(".ipa"))] | if length == 1 then .[0].id else error("Attach exactly one IPA") end' "$RUNNER_TEMP/release.json")
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > "$RUNNER_TEMP/app.ipa"
+          python3 update.py "$RUNNER_TEMP/release.json" "$RUNNER_TEMP/app.ipa"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add source.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Update Feather source"
+          git push origin HEAD:main
