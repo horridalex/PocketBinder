@@ -1,0 +1,39 @@
+name: PocketBinder
+options:
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+packages:
+  BinderCore:
+    path: BinderCore
+settings:
+  base:
+    MARKETING_VERSION: "2.0"
+    CURRENT_PROJECT_VERSION: "7"
+    SWIFT_VERSION: "5.0"
+targets:
+  PocketBinder:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+    dependencies:
+      - package: BinderCore
+    settings:
+      base:
+        PRODUCT_NAME: PocketBinder
+        PRODUCT_BUNDLE_IDENTIFIER: app.pocketbinder.personal.k7n84
+        INFOPLIST_FILE: Config/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
+        DEVELOPMENT_TEAM: ""
+schemes:
+  PocketBinder:
+    build:
+      targets:
+        PocketBinder: all

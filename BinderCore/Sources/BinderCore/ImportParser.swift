@@ -12,7 +12,8 @@ public enum ImportParser {
     }
 
     public static func parse(_ text: String, catalog: CardCatalog) -> Result<[String: Int], Failure> {
-        var lines = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
+        var lines = body.trimmingCharacters(in: .whitespacesAndNewlines)
             .components(separatedBy: "\n")
             .map { $0.hasSuffix("\r") ? String($0.dropLast()) : $0 }
 

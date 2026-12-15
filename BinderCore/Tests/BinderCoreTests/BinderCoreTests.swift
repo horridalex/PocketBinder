@@ -116,6 +116,12 @@ final class ImportTests: XCTestCase {
                        ["A1-001": 3, "B2a-001": 2, "P-A-001": 1, "Z9-007": 4])
     }
 
+    func testReimportsOwnExport() {
+        let data = CollectionData(time: 0, bag: ["A1-001": 2, "P-A-001": 1], wishes: [])
+        XCTAssertEqual(try ImportParser.parse(catalog.csv(for: data), catalog: catalog).get(),
+                       ["A1-001": 2, "B2a-001": 0, "P-A-001": 1])
+    }
+
     func testWideCSV() {
         let text = """
         "Id","CardName","Rarity","Quantity","Set","Pack","Type","Note"

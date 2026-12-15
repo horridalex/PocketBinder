@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: 앱 버전과 같은 태그로 정식 릴리스를 만들고 Feather 소스를 갱신합니다 (main 브랜치에서만)
+        description: 빌드한 IPA로 정식 릴리스를 만들고 Feather 소스를 갱신합니다 (main 브랜치에서만)
         type: boolean
         default: false
 permissions:
@@ -23,3 +23,69 @@ jobs:
       - name: Test BinderCore
         working-directory: BinderCore
         run: swift test
+
+  app:
+    runs-on: macos-15
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Build unsigned app
+        run: |
+          set -o pipefail
+          xcodebuild -project PocketBinder.xcodeproj -scheme PocketBinder -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build \
+            | xcbeautify --renderer github-actions
+      - name: Package IPA
+        id: package
+        run: |
+          set -euo pipefail
+          app=build/Build/Products/Release-iphoneos/PocketBinder.app
+          version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")
+          mkdir -p dist/Payload
+          cp -R "$app" dist/Payload/
+          (cd dist && zip -qry -X "../PocketBinder-$version-unsigned.ipa" Payload)
+          python3 scripts/check_ipa.py "PocketBinder-$version-unsigned.ipa" "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PocketBinder-${{ steps.package.outputs.version }}-unsigned
+          path: PocketBinder-*-unsigned.ipa
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    needs: [test, app]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: PocketBinder-${{ needs.app.outputs.version }}-unsigned
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.app.outputs.version }}
+        run: |
+          set -euo pipefail
+          notes="release-notes/v$VERSION.md"
+          test -s "$notes" || { echo "::error::$notes 파일에 이번 버전의 변경 내용을 적어 주세요."; exit 1; }
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "::error::v$VERSION 릴리스가 이미 있습니다. project.yml의 MARKETING_VERSION과 CURRENT_PROJECT_VERSION을 올려 주세요."; exit 1
+          fi
+          gh release create "v$VERSION" "PocketBinder-$VERSION-unsigned.ipa" \
+            --target "$GITHUB_SHA" --title "포켓 바인더 $VERSION" --notes-file "$notes" --latest
+
+  feed:
+    needs: publish
+    permissions:
+      contents: write
+    uses: ./.github/workflows/feather.yml
