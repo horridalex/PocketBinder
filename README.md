@@ -2,7 +2,7 @@
 
 아이폰과 아이패드에서 TCG Pocket 미션 달성 여부를 체크하는 비공식 개인 프로젝트입니다. iOS 16 이상이 필요합니다. Nintendo, The Pokémon Company 및 Pokémon Zone과 제휴 관계가 없습니다.
 
-3.0부터 미션 체크 앱입니다. A1부터 C1까지 각 확장팩의 테마 컬렉션, 히든 미션, 덱 미션을 담았고 이름·조건·보상은 게임의 영어 표기입니다. 기간 한정 이벤트, 데일리 미션, 2026년 4월에 없어진 도감 미션은 넣지 않았습니다. 2.x까지 쓰던 카드 수량 데이터는 지우지 않고 그대로 둡니다.
+3.0부터 미션 체크 앱입니다. A1부터 C1까지 각 확장팩의 테마 컬렉션과 히든 미션을 담았고 이름·조건·보상은 게임의 영어 표기입니다. 미션마다 보상을 아이콘으로, 필요한 카드를 이미지로 보여 주고 "아래 중 N장", 희귀도만 다른 같은 카드 같은 인정 조건을 그대로 표시합니다. 기간 한정 이벤트, 데일리 미션, 2026년 4월에 없어진 도감 미션, C1부터 없어진 덱 미션은 넣지 않았습니다. 2.x까지 쓰던 카드 수량 데이터는 지우지 않고 그대로 둡니다.
 
 ## Feather에 추가
 
@@ -28,11 +28,12 @@ Feather의 Sources 탭에서 ＋를 누르고 아래 주소를 추가하세요.
 
 ## 미션 목록 갱신
 
-`App/Resources/missions.json`은 [Bulbapedia](https://bulbapedia.bulbagarden.net/)의 확장팩 문서(CC BY-NC-SA 2.5)에서 만듭니다. 새 확장팩이 나오면 `scripts/build_missions.py`의 `SETS`에 추가하고 다음을 실행하세요.
+`App/Resources/missions.json`과 보상 아이콘(`App/Resources/Rewards`)은 [Bulbapedia](https://bulbapedia.bulbagarden.net/)의 확장팩 문서(CC BY-NC-SA 2.5)에서 만듭니다. 카드 이미지는 앱에 넣지 않고, 처음 볼 때 Bulbapedia 이미지 서버에서 받아 기기에 저장합니다. 새 확장팩이 나오면 `scripts/build_missions.py`의 `SETS`에 추가하고 다음을 실행하세요.
 
 ```sh
-python3 scripts/build_missions.py download
-python3 scripts/build_missions.py build
+python3 scripts/build_missions.py download   # 확장팩 문서
+python3 scripts/build_missions.py images     # 카드 이미지 파일 이름, 보상 아이콘
+python3 scripts/build_missions.py build      # missions.json
 ```
 
 미션 id는 `확장팩:종류:이름`이라 이름이 그대로면 기존 기록이 이어집니다.
@@ -43,7 +44,7 @@ python3 scripts/build_missions.py build
 |---|---|
 | `BinderCore/` | 미션 목록, 달성 기록 형식, 검색·필터 로직과 테스트 (Swift Package) |
 | `App/Sources/` | SwiftUI 화면, 저장·동기화(`MissionStore`) |
-| `App/Resources/missions.json` | 미션 목록 (`scripts/build_missions.py`로 생성) |
+| `App/Resources/missions.json`, `Rewards/` | 미션 목록·조건·카드 표, 보상 아이콘 (`scripts/build_missions.py`로 생성) |
 | `Config/Info.plist`, `project.yml` | 앱 설정과 XcodeGen 프로젝트 정의 |
 | `update.py`, `source.json` | Feather 소스 생성기와 결과물 |
 

@@ -28,7 +28,7 @@ public struct MissionQuery: Equatable, Sendable {
         self.status = status
     }
 
-    /// 이름, 필요한 카드, 보상, 확장팩 코드에서 검색합니다.
+    /// 이름, 카드 이름, 조건, 보상, 확장팩 코드에서 검색합니다.
     public func apply(to catalog: MissionCatalog, progress: MissionProgress) -> [Mission] {
         let needle = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return catalog.missions.filter { mission in
@@ -40,10 +40,7 @@ public struct MissionQuery: Equatable, Sendable {
             case .done: if !progress.isDone(mission) { return false }
             }
             guard !needle.isEmpty else { return true }
-            return mission.title.lowercased().contains(needle)
-                || mission.cards.lowercased().contains(needle)
-                || mission.reward.lowercased().contains(needle)
-                || mission.set.lowercased() == needle
+            return catalog.searchText(mission).contains(needle) || mission.set.lowercased() == needle
         }
     }
 }

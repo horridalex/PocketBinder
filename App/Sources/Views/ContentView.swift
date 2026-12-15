@@ -320,20 +320,25 @@ struct MissionRow: View {
             }
 
             NavigationLink(value: mission) {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 6) {
                     Text(mission.title)
                         .font(.body.weight(.medium))
                         .foregroundStyle(done ? .secondary : .primary)
                         .strikethrough(done, color: .secondary)
                     HStack(spacing: 6) {
                         KindBadge(kind: mission.kind)
-                        Text(summary)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                        if let needed = mission.cardsNeeded {
+                            Label("\(needed)", systemImage: "rectangle.portrait.on.rectangle.portrait")
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .accessibilityLabel("카드 \(needed)장")
+                        }
+                        Spacer(minLength: 4)
                     }
+                    RewardStrip(rewards: mission.rewards)
+                        .opacity(done ? 0.5 : 1)
                 }
-                .padding(.vertical, 2)
+                .padding(.vertical, 3)
             }
         }
         .swipeActions(edge: .leading) {
@@ -346,13 +351,6 @@ struct MissionRow: View {
                 .tint(done ? .gray : .green)
             }
         }
-    }
-
-    private var summary: String {
-        if mission.kind == .deck { return mission.reward }
-        let lines = mission.cardLines
-        guard let first = lines.first else { return mission.reward }
-        return lines.count > 1 ? "\(first) 외 \(lines.count - 1)줄" : first
     }
 }
 
@@ -372,14 +370,19 @@ struct KindBadge: View {
         switch kind {
         case .themed: return .binderAccent
         case .secret: return .orange
-        case .deck: return .teal
         }
     }
+}
+
+/// 확대해서 볼 카드.
+struct CardSelection: Identifiable {
+    let id: String
 }
 
 struct MissionDetail: View {
     @EnvironmentObject private var store: MissionStore
     let mission: Mission
+    @State private var zoomed: CardSelection?
 
     var body: some View {
         let done = store.isDone(mission)
@@ -403,23 +406,199 @@ struct MissionDetail: View {
                 }
                 .disabled(!store.canEdit)
             }
-            if !mission.cards.isEmpty {
-                Section("필요한 카드") {
-                    ForEach(Array(mission.cardLines.enumerated()), id: \.offset) { item in
-                        Text(item.element).font(.subheadline)
+
+            Section {
+                ForEach(Array(mission.rewards.enumerated()), id: \.offset) { item in
+                    HStack(spacing: 12) {
+                        RewardIcon(reward: item.element, size: 40)
+                            .frame(width: 44)
+                        Text(item.element.label).font(.subheadline)
+                        Spacer()
+                        if let num = item.element.num {
+                            Text("×\(num.formatted())").font(.headline.monospacedDigit())
+                        }
                     }
+                }
+            } header: {
+                Text("보상")
+            }
+
+            if mission.groups.isEmpty {
+                Section("조건") {
+                    Text(mission.title).font(.subheadline)
                 }
             }
-            if !mission.reward.isEmpty {
-                Section("보상") {
-                    ForEach(Array(mission.rewardLines.enumerated()), id: \.offset) { item in
-                        Text(item.element).font(.subheadline)
-                    }
+
+            ForEach(Array(mission.groups.enumerated()), id: \.offset) { item in
+                RequirementSection(group: item.element, index: item.offset, total: mission.groups.count) { card in
+                    zoomed = CardSelection(id: card)
                 }
+            }
+
+            Section {
+                Text("같은 줄에 여러 장이 있으면 그중 아무 카드나 인정됩니다. 희귀도만 다른 같은 카드도 함께 보여 줍니다. 카드를 누르면 크게 볼 수 있습니다.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .listRowBackground(Color.clear)
             }
         }
         .navigationTitle(mission.set)
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $zoomed) { selection in
+            CardZoom(id: selection.id)
+        }
+    }
+}
+
+/// 조건 묶음 하나: "모두 필요" 또는 "아래 중 N장".
+struct RequirementSection: View {
+    @EnvironmentObject private var store: MissionStore
+    let group: RequirementGroup
+    let index: Int
+    let total: Int
+    let zoom: (String) -> Void
+
+    var body: some View {
+        Section {
+            ForEach(Array(group.slots.enumerated()), id: \.offset) { item in
+                SlotRow(slot: item.element, bulleted: group.need != nil, zoom: zoom)
+            }
+        } header: {
+            Text(title)
+        } footer: {
+            if let note = group.note {
+                Text(note)
+            }
+        }
+    }
+
+    private var title: String {
+        guard let need = group.need else {
+            return total > 1 ? "모두 필요" : "필요한 카드 · 모두 필요"
+        }
+        if group.mix { return "아래 카드를 섞어서 \(need)장" }
+        return need == 1 ? "아래 중 1장" : "아래 중 \(need)장"
+    }
+}
+
+/// 조건 한 줄. 인정되는 카드를 모두 이미지로 보여 줍니다.
+struct SlotRow: View {
+    @EnvironmentObject private var store: MissionStore
+    let slot: MissionSlot
+    let bulleted: Bool
+    let zoom: (String) -> Void
+
+    var body: some View {
+        if let text = slot.text {
+            Label {
+                Text(text).font(.subheadline)
+            } icon: {
+                Image(systemName: "text.badge.checkmark").foregroundStyle(Color.binderAccent)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(slot.options.map(\.name).joined(separator: " 또는 "))
+                        .font(.subheadline.weight(.semibold))
+                    Spacer()
+                    if slot.count > 1 {
+                        Text("×\(slot.count)")
+                            .font(.headline.monospacedDigit())
+                            .foregroundStyle(Color.binderAccent)
+                    }
+                }
+                if let hint {
+                    Text(hint).font(.caption).foregroundStyle(.secondary)
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 10) {
+                        ForEach(cards, id: \.self) { id in
+                            Button {
+                                zoom(id)
+                            } label: {
+                                CardTile(id: id)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    private var cards: [String] { slot.options.flatMap(\.cards) }
+
+    private var hint: String? {
+        let count = cards.count
+        guard count > 1 else { return slot.count > 1 ? "같은 카드 \(slot.count)장" : nil }
+        if slot.count > 1 { return "아래 \(count)장 중 아무거나 섞어서 \(slot.count)장" }
+        return slot.options.count > 1 ? "아래 \(count)장 중 아무거나 1장" : "희귀도만 다른 \(count)장 중 아무거나 1장"
+    }
+}
+
+/// 카드 이미지와 번호·희귀도.
+struct CardTile: View {
+    @EnvironmentObject private var store: MissionStore
+    let id: String
+
+    var body: some View {
+        let card = store.catalog.card(id)
+        VStack(spacing: 3) {
+            CardImage(id: id, card: card)
+                .frame(width: 92)
+            Text(number)
+                .font(.caption2.weight(.semibold).monospacedDigit())
+            if let rarity = card?.rarity, !rarity.isEmpty {
+                Text(rarity)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
+        }
+        .frame(width: 92)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(card?.name ?? id) \(number) \(card?.rarity ?? "")")
+    }
+
+    private var number: String { CardTile.label(id) }
+
+    static func label(_ id: String) -> String {
+        guard let dash = id.lastIndex(of: "-") else { return id }
+        return "\(id[..<dash]) #\(id[id.index(after: dash)...])"
+    }
+}
+
+struct CardZoom: View {
+    @EnvironmentObject private var store: MissionStore
+    @Environment(\.dismiss) private var dismiss
+    let id: String
+
+    var body: some View {
+        let card = store.catalog.card(id)
+        NavigationStack {
+            VStack(spacing: 14) {
+                CardImage(id: id, card: card, large: true)
+                    .frame(maxWidth: 420)
+                    .padding(.horizontal, 24)
+                VStack(spacing: 4) {
+                    Text(card?.name ?? id).font(.title3.weight(.bold))
+                    Text([CardTile.label(id), card?.rarity ?? "", card?.type ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 12)
+            .navigationTitle(store.catalog.setName(String(id.split(separator: "-").first ?? "")))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("닫기") { dismiss() } }
+            }
+        }
+        .presentationDetents([.large])
     }
 }
 
@@ -597,9 +776,9 @@ struct FooterNote: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("미션 이름·조건·보상은 게임의 영어 표기입니다. 기간 한정 이벤트 미션, 매일 바뀌는 데일리 미션, 2026년 4월에 없어진 도감 미션은 넣지 않았습니다.")
+            Text("미션 이름·조건·보상은 게임의 영어 표기입니다. 기간 한정 이벤트 미션, 데일리 미션, 2026년 4월에 없어진 도감 미션, C1부터 없어진 덱 미션은 넣지 않았습니다.")
             Text("기록을 저장할 때마다 파일 앱 › 나의 iPhone › 포켓 바인더 › Backups 폴더에 날짜별 백업이 남습니다.")
-            Text("미션 목록 출처: \(source.isEmpty ? "Bulbapedia" : source). 비공식 앱이며 Nintendo, The Pokémon Company와 관계가 없습니다.")
+            Text("미션 목록과 카드·보상 이미지 출처: \(source.isEmpty ? "Bulbapedia" : source). 카드 이미지는 처음 볼 때 내려받아 기기에 저장합니다. 비공식 앱이며 Nintendo, The Pokémon Company와 관계가 없습니다.")
         }
         .font(.caption)
         .foregroundStyle(.secondary)

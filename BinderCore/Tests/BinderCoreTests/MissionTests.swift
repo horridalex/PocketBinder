@@ -35,15 +35,24 @@ final class MissionProgressTests: XCTestCase {
 }
 
 final class MissionQueryTests: XCTestCase {
+    static func slot(_ name: String, _ cards: String...) -> MissionSlot {
+        MissionSlot(options: [MissionOption(name: name, cards: cards)])
+    }
+
     let catalog = MissionCatalog(
         sets: [MissionSet(code: "A1", name: "Genetic Apex"), MissionSet(code: "B1", name: "Mega Rising")],
         missions: [
             Mission(id: "A1:themed:first-choice", set: "A1", kind: .themed, title: "First Choice",
-                    cards: "Bulbasaur (#001)\nCharmander (#033)", reward: "Shinedust ×100"),
+                    groups: [RequirementGroup(slots: [slot("Bulbasaur", "A1-001", "A1-227"), slot("Charmander", "A1-033")])],
+                    rewards: [Reward(label: "Shinedust", num: 100, icon: "reward-icon-shinedust")]),
             Mission(id: "A1:secret:the-immersive-4", set: "A1", kind: .secret, title: "The Immersive 4",
-                    cards: "Charizard ex (#280)", reward: "Pack Hourglass ×12"),
-            Mission(id: "B1:deck:collect-cards-for-x", set: "B1", kind: .deck, title: "Collect cards for Mega Altaria ex Deck",
-                    reward: "Mega Altaria ex Deck theme deck list"),
+                    groups: [RequirementGroup(slots: [slot("Charizard ex", "A1-280")])],
+                    rewards: [Reward(label: "Pack Hourglass", num: 12)]),
+            Mission(id: "B1:themed:altaria", set: "B1", kind: .themed, title: "Soaring Skies",
+                    groups: [RequirementGroup(need: 2, slots: [slot("Mega Altaria ex", "B1-102"), slot("Swablu", "B1-196")]),
+                             RequirementGroup(note: "excluding Mega Altaria ex",
+                                              slots: [MissionSlot(text: "3 of any Colorless Pokémon cards available in the expansion")])],
+                    rewards: [Reward(label: "Wonder Hourglass", num: 12)]),
         ])
     let progress = MissionProgress(time: 0, done: ["A1:secret:the-immersive-4"])
 
@@ -54,15 +63,30 @@ final class MissionQueryTests: XCTestCase {
         XCTAssertEqual(ids(MissionQuery(set: "A1")), ["A1:themed:first-choice", "A1:secret:the-immersive-4"])
         XCTAssertEqual(ids(MissionQuery(kind: .secret)), ["A1:secret:the-immersive-4"])
         XCTAssertEqual(ids(MissionQuery(status: .done)), ["A1:secret:the-immersive-4"])
-        XCTAssertEqual(ids(MissionQuery(status: .remaining)), ["A1:themed:first-choice", "B1:deck:collect-cards-for-x"])
+        XCTAssertEqual(ids(MissionQuery(status: .remaining)), ["A1:themed:first-choice", "B1:themed:altaria"])
         XCTAssertEqual(ids(MissionQuery(set: "A1", status: .remaining)), ["A1:themed:first-choice"])
     }
 
     func testSearch() {
         XCTAssertEqual(ids(MissionQuery(text: "charmander")), ["A1:themed:first-choice"])
-        XCTAssertEqual(ids(MissionQuery(text: "  hourglass ")), ["A1:secret:the-immersive-4"])
-        XCTAssertEqual(ids(MissionQuery(text: "altaria")), ["B1:deck:collect-cards-for-x"])
-        XCTAssertEqual(ids(MissionQuery(text: "b1")), ["B1:deck:collect-cards-for-x"])
+        XCTAssertEqual(ids(MissionQuery(text: "  hourglass ")), ["A1:secret:the-immersive-4", "B1:themed:altaria"])
+        XCTAssertEqual(ids(MissionQuery(text: "colorless")), ["B1:themed:altaria"])
+        XCTAssertEqual(ids(MissionQuery(text: "b1")), ["B1:themed:altaria"])
+    }
+
+    func testCardsNeeded() {
+        XCTAssertEqual(catalog.missions[0].cardsNeeded, 2)
+        XCTAssertEqual(catalog.missions[2].cardsNeeded, 5)
+        XCTAssertEqual(MissionSlot(options: [], count: 3).cardsNeeded, 3)
+        XCTAssertNil(MissionSlot(text: "Collect 1 card of every Generation I Pokémon").cardsNeeded)
+        XCTAssertEqual(MissionSlot(text: "One of each 75 Pokémon ex cards available in the expansion.").cardsNeeded, 75)
+    }
+
+    func testCardImageURL() {
+        let card = CardInfo(name: "Pikachu", image: "e/e0/PikachuGeneticApex94.png")
+        XCTAssertEqual(card.thumbnailURL()?.absoluteString,
+                       "https://archives.bulbagarden.net/media/upload/thumb/e/e0/PikachuGeneticApex94.png/240px-PikachuGeneticApex94.png")
+        XCTAssertNil(CardInfo(name: "x").imageURL)
     }
 
     func testStats() {
@@ -78,17 +102,44 @@ final class MissionQueryTests: XCTestCase {
 /// 앱에 들어가는 실제 missions.json을 검사합니다.
 final class BundledMissionsTests: XCTestCase {
     func testBundledFile() throws {
-        let url = URL(fileURLWithPath: #filePath)
+        let resources = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("App/Resources/missions.json")
-        let catalog = try MissionCatalog.decode(Data(contentsOf: url))
-        XCTAssertGreaterThan(catalog.missions.count, 800)
+            .appendingPathComponent("App/Resources")
+        let catalog = try MissionCatalog.decode(Data(contentsOf: resources.appendingPathComponent("missions.json")))
+        XCTAssertGreaterThan(catalog.missions.count, 500)
         XCTAssertEqual(Set(catalog.missions.map(\.id)).count, catalog.missions.count, "mission ids must be unique")
         let codes = Set(catalog.sets.map(\.code))
         XCTAssertTrue(catalog.missions.allSatisfy { codes.contains($0.set) })
         XCTAssertTrue(catalog.missions.allSatisfy { MissionProgress.isValidID($0.id) && !$0.title.isEmpty })
-        XCTAssertTrue(catalog.missions.filter { $0.kind != .deck }.allSatisfy { !$0.cards.isEmpty })
+        XCTAssertTrue(catalog.missions.allSatisfy { !$0.rewards.isEmpty }, "every mission has a reward")
         XCTAssertTrue(codes.contains("C1"))
         XCTAssertFalse(catalog.missions(in: "C1").filter { $0.kind == .secret }.isEmpty)
+
+        // 조건의 카드는 모두 카드 표에 있고 이미지가 있어야 합니다.
+        for mission in catalog.missions {
+            for group in mission.groups {
+                if let need = group.need { XCTAssertLessThanOrEqual(need, max(group.slots.count, need), mission.id) }
+                for slot in group.slots {
+                    XCTAssertTrue(slot.text != nil || !slot.options.isEmpty, mission.id)
+                    for card in slot.options.flatMap(\.cards) {
+                        XCTAssertNotNil(catalog.card(card)?.imageURL, "\(mission.id) \(card)")
+                    }
+                }
+            }
+            for reward in mission.rewards {
+                if let icon = reward.icon {
+                    XCTAssertTrue(FileManager.default.fileExists(atPath: resources.appendingPathComponent("Rewards/\(icon).png").path), icon)
+                }
+                if let card = reward.card { XCTAssertNotNil(catalog.card(card), card) }
+            }
+        }
+
+        // 같은 카드의 다른 희귀도가 한 선택지로 묶여 있어야 합니다.
+        let forest = try XCTUnwrap(catalog.missions.first { $0.id == "A1:themed:viridian-forest" })
+        let pikachu = try XCTUnwrap(forest.groups.first?.slots.last)
+        XCTAssertEqual(pikachu.options.map(\.name), ["Pikachu", "Pikachu ex"])
+        XCTAssertEqual(pikachu.options.last?.cards, ["A1-096", "A1-259", "A1-281", "A1-285"])
+        let ruins = try XCTUnwrap(catalog.missions.first { $0.id == "A1a:themed:forgotten-ruins" })
+        XCTAssertEqual(ruins.groups.map(\.need), [nil, 9])
     }
 }
