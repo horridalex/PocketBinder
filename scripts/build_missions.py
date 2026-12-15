@@ -323,6 +323,9 @@ def collect_missions():
         for named, secret in entries(section):
             title = render(named.get('collection', ''))
             title = TITLE_FIXES.get((code, title), title)
+            # 미션 ID는 예전 기록과 맞도록 원래 이름으로 만들고, 화면에는 Bulbapedia 메모를 뺀 이름을 씁니다.
+            id_title = title
+            title = re.sub(r'\s*\(available since [^)]*\)', '', title, flags=re.I).strip()
             kind = 'secret' if secret else 'themed'
             rewards = parse_rewards(named.get('reward', ''), code)
             key = (kind, title)
@@ -330,10 +333,10 @@ def collect_missions():
                 # 같은 목표가 보상을 여러 줄로 나눠 적은 경우 하나로 합칩니다.
                 merged[key]['rewards'] += rewards
                 continue
-            mission_id = f'{code}:{kind}:{slug(title)}'
+            mission_id = f'{code}:{kind}:{slug(id_title)}'
             n = 2
             while mission_id in ids:
-                mission_id = f'{code}:{kind}:{slug(title)}-{n}'; n += 1
+                mission_id = f'{code}:{kind}:{slug(id_title)}-{n}'; n += 1
             ids.add(mission_id)
             merged[key] = dict(id=mission_id, set=code, kind=kind, title=title,
                                groups=parse_requirements(named.get('cards', ''), code), rewards=rewards)
