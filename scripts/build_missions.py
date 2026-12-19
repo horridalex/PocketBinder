@@ -36,7 +36,7 @@ SETS = [
     ('B1a', 'Crimson Blaze'), ('B2', 'Fantastical Parade'), ('B2a', 'Paldean Wonders'),
     ('B2b', 'Mega Shine'), ('B3', 'Pulsing Aura'), ('B3a', 'Paradox Drive'),
     ('B3b', 'Everyday Wonders'), ('B4', 'Ruler of the Skies'), ('B4a', "Team Rocket's Ambition"),
-    ('B4b', 'Deluxe Pack: Mega'), ('C1', 'Dual Fusion'), ('SP1', 'First Partners'),
+    ('B4b', 'Deluxe Pack: Mega'), ('C1', 'Dual Fusion'), ('C2', 'Legend of the Silver Ocean'), ('SP1', 'First Partners'),
 ]
 CODE = {name: code for code, name in SETS}
 # 여러 확장팩의 카드를 모으는 미션. Bulbapedia "Mission (TCG Pocket)" 문서의 Themed Collections 절에 있습니다.
@@ -51,7 +51,7 @@ SET_ORDER = [c for c, _ in SETS if c[0] == 'A'] + [c for c, _ in SETS if c[0] ==
 RARITY = {'Diamond': '◆', 'Star': '★', 'Crown': '♛', 'Shiny': '✦'}
 TCGDEX = CACHE / 'tcgdex.json'
 TCGDEX_SETS = ['A1', 'A1a', 'A2', 'A2a', 'A2b', 'A3', 'A3a', 'A3b', 'A4', 'A4a', 'B1', 'B1a', 'B2', 'B2a',
-               'A4b', 'B2b', 'B3', 'B3a', 'B3b', 'B4', 'B4a', 'B4b', 'C1']
+               'A4b', 'B2b', 'B3', 'B3a', 'B3b', 'B4', 'B4a', 'B4b', 'C1', 'C2']
 
 # Bulbapedia 표기가 게임 속 이름과 다른 미션. (확장팩, Bulbapedia 이름) → 게임 속 이름
 TITLE_FIXES = {
@@ -359,6 +359,11 @@ def collect_missions():
             # 미션 ID는 예전 기록과 맞도록 원래 이름으로 만들고, 화면에는 Bulbapedia 메모를 뺀 이름을 씁니다.
             id_title = title
             title = re.sub(r'\s*\(available since [^)]*\)', '', title, flags=re.I).strip()
+            # "C2 Special Mission 1<br>The Beach…"처럼 두 줄로 적힌 이름은 한 줄로 합칩니다.
+            special = re.match(r'^[A-Z]\d+[a-z]?\s+(Special Mission \d+)\s*\n\s*(.+)$', title, re.S)
+            if special:
+                title = f'{special.group(1)}: {special.group(2).strip()}'
+                id_title = title
             kind = 'secret' if secret else 'themed'
             rewards = parse_rewards(named.get('reward', ''), code)
             key = (kind, title)
