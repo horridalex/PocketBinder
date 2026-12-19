@@ -14,6 +14,15 @@
       "appPermissions": {},
       "versions": [
         {
+          "version": "3.10",
+          "build": "19",
+          "date": "2026-12-19T07:27:44Z",
+          "size": 4070706,
+          "downloadURL": "https://github.com/horridalex/PocketBinder/releases/download/v3.10/PocketBinder-3.10-unsigned.ipa",
+          "localizedDescription": "새 확장팩 Legend of the Silver Ocean(C2)의 미션 31개(테마 15개, 히든 16개)를 추가했습니다. 카드 이미지와 보상 아이콘도 함께 넣었습니다.\n",
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "3.9",
           "build": "18",
           "date": "2026-12-15T15:28:50Z",
@@ -140,10 +149,10 @@
           "minOSVersion": "16.0"
         }
       ],
-      "version": "3.9",
-      "versionDate": "2026-12-15T15:28:50Z",
-      "size": 3564541,
-      "downloadURL": "https://github.com/horridalex/PocketBinder/releases/download/v3.9/PocketBinder-3.9-unsigned.ipa"
+      "version": "3.10",
+      "versionDate": "2026-12-19T07:27:44Z",
+      "size": 4070706,
+      "downloadURL": "https://github.com/horridalex/PocketBinder/releases/download/v3.10/PocketBinder-3.10-unsigned.ipa"
     }
   ]
 }
