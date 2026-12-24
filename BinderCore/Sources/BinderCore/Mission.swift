@@ -23,16 +23,19 @@ public struct CardInfo: Hashable, Codable, Sendable {
     public let image: String?
     /// TCGdex에 이미지가 있는 카드.
     public let tcgdex: Bool
+    /// 이 카드가 나오는 팩 (`MissionSet.packs`의 순번). 팩이 한 종류인 확장팩은 nil.
+    public let packs: [Int]?
 
-    public init(name: String, rarity: String = "", type: String = "", image: String? = nil, tcgdex: Bool = false) {
+    public init(name: String, rarity: String = "", type: String = "", image: String? = nil, tcgdex: Bool = false, packs: [Int]? = nil) {
         self.name = name
         self.rarity = rarity
         self.type = type
         self.image = image
         self.tcgdex = tcgdex
+        self.packs = packs
     }
 
-    private enum CodingKeys: String, CodingKey { case name, rarity, type, image, tcgdex }
+    private enum CodingKeys: String, CodingKey { case name, rarity, type, image, tcgdex, packs }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -41,7 +44,11 @@ public struct CardInfo: Hashable, Codable, Sendable {
         type = try c.decodeIfPresent(String.self, forKey: .type) ?? ""
         image = try c.decodeIfPresent(String.self, forKey: .image)
         tcgdex = try c.decodeIfPresent(Bool.self, forKey: .tcgdex) ?? false
+        packs = try c.decodeIfPresent([Int].self, forKey: .packs)
     }
+
+    /// 두 타입 카드("Psychic/Fighting")는 타입이 둘입니다.
+    public var types: [String] { type.split(separator: "/").map(String.init) }
 
     private static let bulbapedia = "https://archives.bulbagarden.net/media/upload/"
 
@@ -209,6 +216,10 @@ public struct Mission: Identifiable, Hashable, Codable, Sendable {
 public struct MissionSet: Identifiable, Hashable, Codable, Sendable {
     public let code: String
     public let name: String
+    /// 공식 카드 수 ("001/226"의 226). 카드가 없는 시리즈 공통 묶음은 nil.
+    public let size: Int?
+    /// 팩이 여러 종류인 확장팩의 팩 이름.
+    public let packs: [String]?
     public var id: String { code }
 
     /// "A 시리즈", "B 시리즈" … 특별 팩(SP1 등)은 "특별 팩", 여러 시리즈에 걸친 미션(MS)은 "여러 시리즈".
@@ -218,9 +229,11 @@ public struct MissionSet: Identifiable, Hashable, Codable, Sendable {
         return code.first.map { "\($0) 시리즈" } ?? code
     }
 
-    public init(code: String, name: String) {
+    public init(code: String, name: String, size: Int? = nil, packs: [String]? = nil) {
         self.code = code
         self.name = name
+        self.size = size
+        self.packs = packs
     }
 }
 
@@ -238,6 +251,8 @@ public struct MissionCatalog: Sendable {
     public let source: String
     private let setNames: [String: String]
     private let search: [String: String]
+    private let cardsBySet: [String: [String]]
+    private let missionsByCard: [String: [Int]]
 
     public init(sets: [MissionSet], missions: [Mission], cards: [String: CardInfo] = [:], source: String = "") {
         self.sets = sets
@@ -246,6 +261,51 @@ public struct MissionCatalog: Sendable {
         self.source = source
         setNames = Dictionary(sets.map { ($0.code, $0.name) }, uniquingKeysWith: { first, _ in first })
         search = Dictionary(missions.map { ($0.id, $0.searchText) }, uniquingKeysWith: { first, _ in first })
+        cardsBySet = Dictionary(grouping: cards.keys, by: { MissionCatalog.split($0).set })
+            .mapValues { ids in ids.sorted { MissionCatalog.split($0).number < MissionCatalog.split($1).number } }
+        var byCard: [String: [Int]] = [:]
+        for (index, mission) in missions.enumerated() {
+            for card in Set(mission.groups.flatMap(\.slots).flatMap(\.options).flatMap(\.cards)) {
+                byCard[card, default: []].append(index)
+            }
+        }
+        missionsByCard = byCard
+    }
+
+    /// "A1-094" → ("A1", 94). 프로모("P-A-001")는 마지막 "-"에서 나눕니다.
+    public static func split(_ card: String) -> (set: String, number: Int) {
+        guard let dash = card.lastIndex(of: "-") else { return (card, 0) }
+        return (String(card[..<dash]), Int(card[card.index(after: dash)...]) ?? 0)
+    }
+
+    // MARK: 도감
+
+    /// 카드 목록이 있는 확장팩.
+    public var cardSets: [MissionSet] { sets.filter { cardsBySet[$0.code] != nil } }
+
+    /// 확장팩(nil이면 전체)의 카드 번호를 순서대로.
+    public func cardIDs(in set: String?) -> [String] {
+        if let set { return cardsBySet[set] ?? [] }
+        return sets.flatMap { cardsBySet[$0.code] ?? [] }
+    }
+
+    /// 이 카드를 조건으로 쓰는 미션.
+    public func missions(needing card: String) -> [Mission] { (missionsByCard[card] ?? []).map { missions[$0] } }
+
+    /// 이 카드를 보상으로 주는 미션.
+    public func missions(rewarding card: String) -> [Mission] {
+        missions.filter { $0.rewards.contains { $0.card == card } }
+    }
+
+    /// 이 카드가 나오는 팩 설명.
+    public func packText(_ card: String) -> String {
+        let code = Self.split(card).set
+        guard let set = sets.first(where: { $0.code == code }) else { return "프로모 카드" }
+        guard let names = set.packs else { return "\(set.name) 팩" }
+        let found = (cards[card]?.packs ?? []).filter(names.indices.contains)
+        if found.isEmpty { return "나오는 팩 정보 없음" }
+        if found.count == names.count { return "모든 팩 (\(names.joined(separator: ", ")))" }
+        return found.map { "\(names[$0]) 팩" }.joined(separator: ", ")
     }
 
     private struct File: Decodable {

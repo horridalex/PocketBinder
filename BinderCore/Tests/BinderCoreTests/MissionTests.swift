@@ -137,6 +137,26 @@ final class MissionQueryTests: XCTestCase {
         XCTAssertEqual(catalog.series.first?.sets.map(\.code), ["A1", "A1a"])
     }
 
+    func testOwnedCardsFillMissions() {
+        let first = catalog.missions[0]
+        var progress = MissionProgress.empty
+        XCTAssertEqual(progress.setCards(["A1-227"], owned: true, in: catalog, at: 1), [])
+        XCTAssertTrue(progress.owns("A1-227"))
+        XCTAssertTrue(progress.isFilledByCards(first.unit(group: 0, slot: 0), in: first))
+        XCTAssertEqual(progress.unitProgress(first).have, 1)
+        XCTAssertEqual(progress.setCards(["A1-033"], owned: true, in: catalog, at: 2), [first.id])
+        XCTAssertTrue(progress.isDone(first))
+        XCTAssertEqual(progress.doneMissions, [first.id])
+        // 문장 조건이 남은 미션은 저절로 달성되지 않습니다.
+        XCTAssertEqual(progress.setCards(["B1-102", "B1-196"], owned: true, in: catalog, at: 3), [])
+        XCTAssertEqual(progress.setCards(["A1-033"], owned: false, in: catalog, at: 4), [])
+        XCTAssertFalse(progress.owns("A1-033"))
+        XCTAssertEqual(progress.unitProgress(first).have, 1)
+        XCTAssertEqual(progress.cardStats(["A1-227", "A1-033"]), MissionStats(total: 2, done: 1))
+        XCTAssertEqual(CardQuery(status: .owned).apply(to: catalog, progress: progress), [])
+        XCTAssertEqual(try MissionProgress.parse(progress.serialized()), progress)
+    }
+
     func testStats() {
         let stats = MissionStats(missions: catalog.missions(in: "A1"), progress: progress)
         XCTAssertEqual(stats.total, 2)
@@ -197,6 +217,33 @@ final class BundledMissionsTests: XCTestCase {
         let ruins = try XCTUnwrap(catalog.missions.first { $0.id == "A1a:themed:forgotten-ruins" })
         XCTAssertEqual(ruins.groups.map(\.need), [nil, 9])
         XCTAssertNotNil(catalog.missions.first { $0.set == "B3b" && $0.title == "Collect 1 ★ card!" })
+    }
+
+    func testDex() throws {
+        let catalog = try bundled()
+        XCTAssertEqual(catalog.cardIDs(in: "A1").count, 286)
+        XCTAssertEqual(catalog.cardIDs(in: "A1").first, "A1-001")
+        XCTAssertEqual(catalog.cardIDs(in: "A1").last, "A1-286")
+        XCTAssertFalse(catalog.cardSets.contains { ["B", "MS"].contains($0.code) })
+        XCTAssertGreaterThan(catalog.cardIDs(in: nil).count, 4400)
+        XCTAssertTrue(catalog.cardSets.allSatisfy { ($0.size ?? 0) > 0 })
+        for id in catalog.cardIDs(in: nil) {
+            let card = try XCTUnwrap(catalog.card(id))
+            XCTAssertFalse(card.name.isEmpty, id)
+            XCTAssertFalse(card.type.isEmpty, id)
+            XCTAssertNotNil(card.image, id)
+        }
+        XCTAssertEqual(catalog.packText("A1-001"), "Mewtwo 팩")
+        XCTAssertEqual(catalog.packText("A1-286"), "모든 팩 (Charizard, Mewtwo, Pikachu)")
+        XCTAssertEqual(catalog.packText("A1-283"), "나오는 팩 정보 없음")
+        XCTAssertEqual(catalog.packText("C2-001"), "Legend of the Silver Ocean 팩")
+        XCTAssertEqual(catalog.packText("P-B-094"), "프로모 카드")
+        XCTAssertEqual(CardQuery(text: "#94", set: "A1").apply(to: catalog, progress: .empty), ["A1-094"])
+        XCTAssertEqual(CardQuery(text: "pokedex", set: "A1").apply(to: catalog, progress: .empty),
+                       CardQuery(text: "Pokédex", set: "A1").apply(to: catalog, progress: .empty))
+        XCTAssertEqual(CardQuery(set: "A1", pack: 1).apply(to: catalog, progress: .empty).count, 79 + 46)
+        XCTAssertTrue(CardQuery(set: "C1", type: "Fighting").apply(to: catalog, progress: .empty).contains("C1-056"))
+        XCTAssertEqual(CardQuery(set: "A1", rarity: "♛").apply(to: catalog, progress: .empty).count, 3)
     }
 
     func testSeriesWideMissions() throws {

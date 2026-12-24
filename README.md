@@ -2,7 +2,7 @@
 
 아이폰과 아이패드에서 TCG Pocket 미션 달성 여부를 체크하는 비공식 개인 프로젝트입니다. iOS 16 이상이 필요합니다. Nintendo, The Pokémon Company 및 Pokémon Zone과 제휴 관계가 없습니다.
 
-3.0부터 미션 체크 앱입니다. A1부터 C2까지 각 확장팩의 테마 컬렉션과 히든 미션, 여러 확장팩에 걸친 B Series·Multiple Series 미션을 담았고 이름·조건·보상은 게임의 영어 표기입니다. 미션마다 보상을 아이콘으로, 필요한 카드를 이미지로 보여 주고 "아래 중 N장", 희귀도만 다른 같은 카드 같은 인정 조건을 그대로 표시합니다. 기간 한정 이벤트, 데일리 미션, 2026년 4월에 없어진 도감 미션, C1부터 없어진 덱 미션은 넣지 않았습니다. 2.x까지 쓰던 카드 수량 데이터는 지우지 않고 그대로 둡니다.
+3.0부터 미션 체크 앱입니다. A1부터 C2까지 각 확장팩의 테마 컬렉션과 히든 미션, 여러 확장팩에 걸친 B Series·Multiple Series 미션을 담았고 이름·조건·보상은 게임의 영어 표기입니다. 미션마다 보상을 아이콘으로, 필요한 카드를 이미지로 보여 주고 "아래 중 N장", 희귀도만 다른 같은 카드 같은 인정 조건을 그대로 표시합니다. 도감 탭에서는 A1부터 C2까지 모든 카드를 확장팩별로 보고, 나오는 팩·타입·희귀도로 거르고, 보유한 카드를 체크합니다. 보유한 카드는 미션 조건에도 반영됩니다(1장짜리 조건만). 기간 한정 이벤트, 데일리 미션, 2026년 4월에 없어진 도감 미션, C1부터 없어진 덱 미션은 넣지 않았습니다. 2.x까지 쓰던 카드 수량 데이터는 지우지 않고 그대로 둡니다.
 
 ## Feather에 추가
 
@@ -26,9 +26,11 @@ Feather의 Sources 탭에서 ＋를 누르고 아래 주소를 추가하세요.
 {"format":"missions-2","marks":{"A1:secret:genetic-apex-museum-1-mewtwo":{"d":true,"t":1765790000000}}}
 ```
 
+같은 `marks`에 미션의 보유 묶음은 `미션ID#묶음.줄`, 도감의 보유 카드는 `card:A1-094` 키로 들어갑니다.
+
 ## 미션 목록 갱신
 
-`App/Resources/missions.json`과 보상 아이콘(`App/Resources/Rewards`)은 [Bulbapedia](https://bulbapedia.bulbagarden.net/)의 확장팩 문서(CC BY-NC-SA 2.5)에서 만듭니다. 카드 이미지는 앱에 넣지 않고, 처음 볼 때 TCGdex(있는 카드만)나 Bulbapedia 이미지 서버에서 받아 기기에 저장합니다. 게임 속 이름과 Bulbapedia 표기가 다른 미션은 `TITLE_FIXES`에 적어 고칩니다. 새 확장팩이 나오면 `scripts/build_missions.py`의 `SETS`에 추가하고 다음을 실행하세요.
+`App/Resources/missions.json`과 보상 아이콘(`App/Resources/Rewards`)은 [Bulbapedia](https://bulbapedia.bulbagarden.net/)의 확장팩 문서(CC BY-NC-SA 2.5)에서 만듭니다. 카드 이미지는 앱에 넣지 않고, 처음 볼 때 TCGdex(있는 카드만)나 Bulbapedia 이미지 서버에서 받아 30KB 안팎으로 줄여 기기에 저장합니다. 200MB를 넘으면 오래 안 본 것부터 지우고, 확대용 큰 이미지는 저장하지 않습니다. 게임 속 이름과 Bulbapedia 표기가 다른 미션은 `TITLE_FIXES`에 적어 고칩니다. 새 확장팩이 나오면 `scripts/build_missions.py`의 `SETS`에 추가하고 다음을 실행하세요.
 
 ```sh
 python3 scripts/build_missions.py download   # 확장팩 문서

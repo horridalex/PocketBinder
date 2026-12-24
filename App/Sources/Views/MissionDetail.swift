@@ -95,7 +95,7 @@ struct MissionDetail: View {
             }
 
             Section {
-                Text("같은 줄에 여러 장이 있으면 그중 아무 카드나 인정됩니다. 희귀도만 다른 같은 카드도 함께 보여 줍니다. 카드를 누르면 크게 볼 수 있습니다.")
+                Text("같은 줄에 여러 장이 있으면 그중 아무 카드나 인정됩니다. 희귀도만 다른 같은 카드도 함께 보여 줍니다. 카드를 누르면 크게 보고 보유 표시를 할 수 있습니다.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .listRowBackground(Color.clear)
@@ -138,7 +138,7 @@ struct RequirementSection: View {
         Section {
             if group.mix {
                 let unit = mission.unit(group: index, slot: nil)
-                OwnedButton(owned: store.has(unit), label: "이 묶음 \(group.need ?? 0)장을 모두 모았어요") {
+                OwnedButton(owned: store.has(unit, in: mission), label: "이 묶음 \(group.need ?? 0)장을 모두 모았어요") {
                     store.toggle(unit, in: mission)
                 }
                 .listRowBackground(Color.pokeSurface)
@@ -149,7 +149,7 @@ struct RequirementSection: View {
                         .listRowBackground(Color.pokeSurface)
                 } else {
                     let unit = mission.unit(group: index, slot: item.offset)
-                    let owned = store.has(unit)
+                    let owned = store.has(unit, in: mission)
                     HStack(alignment: .top, spacing: 10) {
                         Button {
                             Haptics.tap()
@@ -276,6 +276,9 @@ struct CardTile: View {
         VStack(spacing: 3) {
             CardImage(id: id, card: card)
                 .frame(width: 92)
+                .overlay(alignment: .bottomTrailing) {
+                    if store.owns(id) { PokeBall(filled: true, size: 22).padding(4) }
+                }
             Text(number)
                 .font(.caption2.weight(.semibold).monospacedDigit())
             if let rarity = card?.rarity, !rarity.isEmpty {
@@ -296,45 +299,5 @@ struct CardTile: View {
     static func label(_ id: String) -> String {
         guard let dash = id.lastIndex(of: "-") else { return id }
         return "\(id[..<dash]) #\(id[id.index(after: dash)...])"
-    }
-}
-
-struct CardZoom: View {
-    @EnvironmentObject private var store: MissionStore
-    @Environment(\.dismiss) private var dismiss
-    let id: String
-    @State private var failure: String?
-
-    var body: some View {
-        let card = store.catalog.card(id)
-        NavigationStack {
-            VStack(spacing: 14) {
-                CardImage(id: id, card: card, large: true) { failure = $0 }
-                    .frame(maxWidth: 420)
-                    .padding(.horizontal, 24)
-                if let failure {
-                    Text("이미지를 받지 못했습니다.\n\(failure)")
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .textSelection(.enabled)
-                        .padding(.horizontal, 24)
-                }
-                VStack(spacing: 4) {
-                    Text(card?.name ?? id).font(.title3.weight(.bold))
-                    Text([CardTile.label(id), card?.rarity ?? "", card?.type ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.top, 12)
-            .navigationTitle(store.catalog.setName(String(id.split(separator: "-").first ?? "")))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("닫기") { dismiss() } }
-            }
-        }
-        .presentationDetents([.large])
     }
 }

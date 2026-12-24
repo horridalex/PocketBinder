@@ -197,13 +197,35 @@ def card_list(code):
         ident = re.search(r'\{\{TCG ID\|([^|}]*)\|([^|}]*)\|(\d+)', cells[0])
         if not ident:
             continue
-        kind = render(cells[1]) if len(cells) > 1 else ''
+        # 두 타입 카드는 아이콘이 나란히 두 개 있습니다 → "Psychic/Fighting"
+        kind = '/'.join(render('{{TCG Icon|' + i + '}}') for i in re.findall(r'\{\{TCG Icon\|([^}]*)\}\}', cells[1])) \
+            if len(cells) > 1 else ''
         rar = ''
         if len(cells) > 2:
             r = re.search(r'\{\{[Rr]ar/TCGP\|([^}]*)\}\}', cells[2])
             rar = rarity(r.group(1).split('|')) if r else render(cells[2])
         cards[int(m.group(1))] = (ident.group(2).strip(), kind, rar)
     return cards
+
+
+def pack_table(code):
+    """Return (pack names, {number: [pack index]}). Sets sold as one pack have no pack columns → ([], {})."""
+    text = page(code)['wikitext']
+    header = re.search(r'\{\{TCG Set List/header/packs\|([^}]*)\}\}', text)
+    if not header:
+        return [], {}
+    packs = [a.strip() for a in header.group(1).split('|') if '=' not in a]
+    table = {}
+    for m in re.finditer(r'^\|\s*(\d+)/\d+\s*\|\|(.*)$', text, re.M):
+        cells = [c.strip().lower() for c in m.group(2).split('||')][3:]
+        table[int(m.group(1))] = [i for i, c in enumerate(cells[:len(packs)]) if '{{yes}}' in c]
+    return packs, table
+
+
+def set_size(code):
+    """Official card count, the 226 of "001/226"."""
+    m = re.search(r'^\|\s*\d+/(\d+)\s*\|\|', page(code)['wikitext'], re.M)
+    return int(m.group(1)) if m else None
 
 
 # ---------------------------------------------------------------- missions
@@ -393,6 +415,12 @@ def referenced_cards(missions):
     return list(dict.fromkeys(refs))
 
 
+def all_cards(cards, missions):
+    """Every card of every expansion, then promo cards that missions mention."""
+    refs = [f'{code}-{n:03d}' for code, _ in SETS for n in sorted(cards[code])]
+    return list(dict.fromkeys(refs + referenced_cards(missions)))
+
+
 def catalog():
     return {code: card_list(code) for code, _ in SETS}
 
@@ -436,7 +464,7 @@ def images():
             code, number = ref.rsplit('-', 1)
             cards.setdefault(code, {}).setdefault(int(number), (name, '', ''))
     known = json.loads(IMAGES.read_text()) if IMAGES.exists() else {}
-    todo = [ref for ref in referenced_cards(missions) if ref not in known]
+    todo = [ref for ref in all_cards(cards, missions) if ref not in known]
     print('cards to resolve', len(todo))
     guesses = {}
     for ref in todo:
@@ -483,7 +511,7 @@ def images():
             known[ref] = upload_path(found[title]) if title in found else path
         time.sleep(0.5)
     IMAGES.write_text(json.dumps(known, ensure_ascii=False, indent=0, sort_keys=True))
-    unresolved = [ref for ref in referenced_cards(missions) if ref not in known]
+    unresolved = [ref for ref in all_cards(cards, missions) if ref not in known]
     print('unresolved', len(unresolved), unresolved[:30])
 
     # 보상 아이콘은 앱에 넣어 둡니다.
@@ -519,8 +547,9 @@ def build():
     missions = collect_missions()
     files = json.loads(IMAGES.read_text()) if IMAGES.exists() else {}
     dex = {code: set(ids) for code, ids in (json.loads(TCGDEX.read_text()) if TCGDEX.exists() else {}).items()}
+    packs = {code: pack_table(code) for code, _ in SETS}
     table = {}
-    for ref in referenced_cards(missions):
+    for ref in all_cards(cards, missions):
         code, number = ref.rsplit('-', 1)
         name, kind, rar = cards.get(code, {}).get(int(number), (None, '', ''))
         entry = dict(name=name or '', rarity=rar, type=kind)
@@ -528,6 +557,8 @@ def build():
             entry['image'] = files[ref]
         if number in dex.get(code, ()):
             entry['tcgdex'] = True
+        if code in packs and packs[code][0]:
+            entry['packs'] = packs[code][1].get(int(number), [])
         table[ref] = entry
     for m in missions:
         for g in m['groups']:
@@ -546,6 +577,11 @@ def build():
                 del r['item']
     names = dict([(c, n) for c, n in SETS] + [(c, n) for c, n, _ in SERIES_SETS])
     sets = [dict(code=c, name=names[c]) for c in SET_ORDER if any(m['set'] == c for m in missions)]
+    for entry in sets:
+        if entry['code'] in packs:
+            entry['size'] = set_size(entry['code'])
+            if packs[entry['code']][0]:
+                entry['packs'] = packs[entry['code']][0]
     revisions = {c: page(c).get('revid') for c, _ in SETS}
     if (CACHE / 'series.json').exists():
         revisions['series'] = json.loads((CACHE / 'series.json').read_text()).get('revid')

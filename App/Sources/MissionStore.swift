@@ -46,7 +46,8 @@ final class MissionStore: ObservableObject {
     private static let documentKey = "missionsDocument"
     private static let deviceChosenKey = "missionsDeviceChosen"
 
-    private var undoBackup: MissionProgress?
+    /// 마지막 작업이 바꾼 항목과 그 전 상태. 그 뒤에 따로 바꾼 항목은 되돌리지 않습니다.
+    private var undoStates: [String: Bool] = [:]
     private var token: String?
     private var gistID: String?
     /// 마지막으로 받은(또는 올린) Gist 내용과 ETag. 바뀌지 않았으면 다시 받지 않습니다.
@@ -123,11 +124,38 @@ final class MissionStore: ObservableObject {
         edit { $0.set([mission.id], done: !$0.isDone(mission), at: Self.now()) }
     }
 
-    func has(_ unit: RequirementUnit) -> Bool { progress.has(unit) }
+    func has(_ unit: RequirementUnit, in mission: Mission) -> Bool { progress.has(unit, in: mission) }
+
+    func owns(_ card: String) -> Bool { progress.owns(card) }
+
+    func cardStats(in set: String?) -> MissionStats { progress.cardStats(catalog.cardIDs(in: set)) }
+
+    /// 도감에서 보유한 카드를 바꿉니다. 조건이 모두 채워진 미션은 함께 달성됩니다.
+    func setOwned(_ cards: Set<String>, _ owned: Bool) {
+        guard canEdit else { return }
+        let before = progress
+        let count = cards.filter { before.owns($0) != owned }.count
+        guard count > 0 else { return }
+        var completed = Set<String>()
+        edit { completed = $0.setCards(cards, owned: owned, in: catalog, at: Self.now()) }
+        guard count > 1 || !completed.isEmpty else { return }
+        rememberUndo(since: before, title: owned ? "보유 표시" : "보유 해제")
+        var text = count > 1 ? "카드 \(count)장을 \(owned ? "보유로 표시했습니다" : "미보유로 바꿨습니다")." : ""
+        if let id = completed.first {
+            let title = catalog.missions.first { $0.id == id }?.title ?? ""
+            text += (text.isEmpty ? "" : " ") + (completed.count == 1 ? "‘\(title)’ 미션을 달성했습니다." : "미션 \(completed.count)개를 달성했습니다.")
+        }
+        notice = text
+    }
 
     /// 이미 가진 묶음을 체크합니다. 모든 묶음을 모으면 미션도 달성으로 표시합니다.
     func toggle(_ unit: RequirementUnit, in mission: Mission) {
-        let owned = !progress.has(unit)
+        if progress.isFilledByCards(unit, in: mission) {
+            notice = "도감에서 보유한 카드로 채워진 묶음입니다. 빼려면 카드를 눌러 보유를 해제하세요."
+            return
+        }
+        let before = progress
+        let owned = !progress.has(unit, in: mission)
         var completed = false
         edit { progress in
             let now = Self.now()
@@ -137,7 +165,9 @@ final class MissionStore: ObservableObject {
                 completed = true
             }
         }
-        if completed { notice = "모든 묶음을 모아서 미션을 달성으로 표시했습니다." }
+        guard completed else { return }
+        rememberUndo(since: before, title: "묶음 체크")
+        notice = "모든 묶음을 모아서 미션을 달성으로 표시했습니다."
     }
 
     /// 선택한 미션을 한꺼번에 달성(또는 미달성)으로 바꿉니다. 실제로 바뀐 개수를 돌려줍니다.
@@ -148,26 +178,32 @@ final class MissionStore: ObservableObject {
         var changed = Set<String>()
         edit { changed = $0.set(ids, done: done, at: Self.now()) }
         guard !changed.isEmpty else { return 0 }
-        undoBackup = before
-        undoTitle = done ? "일괄 달성" : "일괄 해제"
+        rememberUndo(since: before, title: done ? "일괄 달성" : "일괄 해제")
         notice = done ? "미션 \(changed.count)개를 달성으로 표시했습니다." : "미션 \(changed.count)개의 달성 표시를 지웠습니다."
         return changed.count
     }
 
+    private func rememberUndo(since before: MissionProgress, title: String) {
+        undoStates = [:]
+        for key in Set(progress.marks.keys).union(before.marks.keys) {
+            let old = before.marks[key]?.done ?? false
+            if old != (progress.marks[key]?.done ?? false) { undoStates[key] = old }
+        }
+        undoTitle = undoStates.isEmpty ? nil : title
+    }
+
     func undoLast() {
-        guard let backup = undoBackup, canEdit else { return }
-        let title = undoTitle ?? "작업"
+        guard let title = undoTitle, canEdit else { return }
         // 되돌리는 것도 새 변경으로 기록해야 다른 기기에도 전해집니다.
         let now = Self.now()
+        let states = undoStates
         edit { progress in
-            let ids = Set(progress.marks.keys).union(backup.marks.keys)
-            let doneBefore = ids.filter { backup.marks[$0]?.done == true }
-            progress.set(doneBefore, done: true, at: now)
-            progress.set(ids.subtracting(doneBefore), done: false, at: now)
+            progress.set(states.filter { $0.value }.map(\.key), done: true, at: now)
+            progress.set(states.filter { !$0.value }.map(\.key), done: false, at: now)
         }
-        undoBackup = nil
+        undoStates = [:]
         undoTitle = nil
-        notice = "\(title)를 되돌렸습니다."
+        notice = "\(title) 작업을 되돌렸습니다."
     }
 
     private func edit(_ body: (inout MissionProgress) -> Void) {
@@ -322,8 +358,7 @@ final class MissionStore: ObservableObject {
             progress.set(candidate.progress.done, done: true, at: now)
             if !merge { progress.set(progress.done.subtracting(candidate.progress.done), done: false, at: now) }
         }
-        undoBackup = before
-        undoTitle = "불러오기"
+        rememberUndo(since: before, title: "불러오기")
         notice = merge ? "백업을 합쳤습니다. 새로 달성 표시한 미션 \(candidate.newCount)개." : "백업 내용으로 바꿨습니다."
     }
 

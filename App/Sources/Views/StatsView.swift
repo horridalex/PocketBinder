@@ -149,8 +149,26 @@ struct SetPickerSheet: View {
     @EnvironmentObject private var store: MissionStore
     @Environment(\.dismiss) private var dismiss
     @Binding var selection: String?
+    /// 도감에서 쓸 때는 카드가 있는 확장팩만 보여 주고 보유 카드 수를 셉니다.
+    var countsCards = false
 
     @State private var path: [String] = []
+
+    private var allSeries: [SetSeries] {
+        guard countsCards else { return store.catalog.series }
+        let codes = Set(store.catalog.cardSets.map(\.code))
+        return store.catalog.series
+            .map { SetSeries(title: $0.title, sets: $0.sets.filter { codes.contains($0.code) }) }
+            .filter { !$0.sets.isEmpty }
+    }
+
+    private func stats(_ sets: [MissionSet]) -> MissionStats {
+        if countsCards {
+            return store.progress.cardStats(sets.flatMap { store.catalog.cardIDs(in: $0.code) })
+        }
+        let codes = Set(sets.map(\.code))
+        return MissionStats(missions: store.catalog.missions.filter { codes.contains($0.set) }, progress: store.progress)
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -161,16 +179,16 @@ struct SetPickerSheet: View {
                             PokeBall(filled: selection == nil, size: 26)
                             Text("전체 확장팩").font(.headline).foregroundStyle(.primary)
                             Spacer()
-                            let stats = MissionStats(missions: store.catalog.missions, progress: store.progress)
-                            Text("\(stats.done)/\(stats.total)").font(.caption.weight(.bold).monospacedDigit()).foregroundStyle(.secondary)
+                            let all = stats(store.catalog.sets)
+                            Text("\(all.done)/\(all.total)").font(.caption.weight(.bold).monospacedDigit()).foregroundStyle(.secondary)
                         }
                     }
                     .listRowBackground(selection == nil ? Color.pokeRed.opacity(0.08) : Color.pokeSurface)
                 }
                 Section("시리즈") {
-                    ForEach(store.catalog.series) { series in
+                    ForEach(allSeries) { series in
                         NavigationLink(value: series.id) {
-                            SeriesRow(series: series, selection: selection)
+                            SeriesRow(series: series, stats: stats(series.sets), selection: selection)
                         }
                         .listRowBackground(series.sets.contains { $0.code == selection } ? Color.pokeRed.opacity(0.08) : Color.pokeSurface)
                     }
@@ -182,7 +200,7 @@ struct SetPickerSheet: View {
             .navigationTitle("확장팩")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: String.self) { id in
-                if let series = store.catalog.series.first(where: { $0.id == id }) {
+                if let series = allSeries.first(where: { $0.id == id }) {
                     seriesList(series)
                 }
             }
@@ -192,7 +210,7 @@ struct SetPickerSheet: View {
         }
         .presentationDetents([.medium, .large])
         .onAppear {
-            if let code = selection, let series = store.catalog.series.first(where: { $0.sets.contains { $0.code == code } }) {
+            if let code = selection, let series = allSeries.first(where: { $0.sets.contains { $0.code == code } }) {
                 path = [series.id]
             }
         }
@@ -204,7 +222,7 @@ struct SetPickerSheet: View {
                 ForEach(series.sets) { set in
                     Button { choose(set.code) } label: {
                         SetProgressRow(set: set,
-                                       stats: MissionStats(missions: store.catalog.missions(in: set.code), progress: store.progress),
+                                       stats: stats([set]),
                                        selected: selection == set.code)
                     }
                     .id(set.code)
@@ -237,13 +255,11 @@ struct SetPickerSheet: View {
 
 /// 시리즈 한 줄: 이름, 확장팩 수, 달성 수, 지금 고른 확장팩.
 private struct SeriesRow: View {
-    @EnvironmentObject private var store: MissionStore
     let series: SetSeries
+    let stats: MissionStats
     let selection: String?
 
     var body: some View {
-        let codes = Set(series.sets.map(\.code))
-        let stats = MissionStats(missions: store.catalog.missions.filter { codes.contains($0.set) }, progress: store.progress)
         let chosen = series.sets.first { $0.code == selection }
         HStack(spacing: 12) {
             PokeBall(filled: chosen != nil, size: 26)

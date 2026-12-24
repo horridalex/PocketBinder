@@ -134,6 +134,11 @@ public struct MissionStats: Equatable, Sendable {
     public let total: Int
     public let done: Int
 
+    public init(total: Int, done: Int) {
+        self.total = total
+        self.done = done
+    }
+
     public init(missions: [Mission], progress: MissionProgress) {
         total = missions.count
         done = missions.filter(progress.isDone).count
@@ -177,7 +182,17 @@ extension Mission {
 }
 
 extension MissionProgress {
-    public func has(_ unit: RequirementUnit) -> Bool { marks[unit.key]?.done ?? false }
+    /// 직접 체크했거나, 도감에서 보유한 카드로 채워진 묶음인지.
+    public func has(_ unit: RequirementUnit, in mission: Mission) -> Bool {
+        (marks[unit.key]?.done ?? false) || isFilledByCards(unit, in: mission)
+    }
+
+    /// 도감의 보유 카드만으로 채워진 줄. 보유 장수는 모르므로 1장짜리 조건만 셉니다.
+    public func isFilledByCards(_ unit: RequirementUnit, in mission: Mission) -> Bool {
+        guard let index = unit.slot else { return false }
+        let slot = mission.groups[unit.group].slots[index]
+        return slot.text == nil && slot.count == 1 && slot.options.contains { $0.cards.contains(where: owns) }
+    }
 
     /// 모은 묶음 수와 필요한 묶음 수. "아래 중 N장" 묶음은 N줄만 있으면 됩니다.
     public func unitProgress(_ mission: Mission) -> (have: Int, need: Int) {
@@ -185,10 +200,10 @@ extension MissionProgress {
         for (g, group) in mission.groups.enumerated() {
             if group.mix {
                 need += 1
-                if has(mission.unit(group: g, slot: nil)) { have += 1 }
+                if has(mission.unit(group: g, slot: nil), in: mission) { have += 1 }
             } else {
                 let required = min(group.need ?? group.slots.count, group.slots.count)
-                let owned = group.slots.indices.filter { has(mission.unit(group: g, slot: $0)) }.count
+                let owned = group.slots.indices.filter { has(mission.unit(group: g, slot: $0), in: mission) }.count
                 need += required
                 have += min(owned, required)
             }
@@ -202,6 +217,32 @@ extension MissionProgress {
         return p.need > 0 && p.have >= p.need
     }
 
-    /// 미션 기록만 (보유 묶음 키 제외).
-    public var doneMissions: Set<String> { done.filter { !$0.contains("#") } }
+    /// 미션 기록만 (보유 묶음·카드 키 제외).
+    public var doneMissions: Set<String> { done.filter { !$0.contains("#") && !$0.hasPrefix(Self.cardPrefix) } }
+
+    // MARK: 도감 보유 카드
+
+    static let cardPrefix = "card:"
+
+    public func owns(_ card: String) -> Bool { marks[Self.cardPrefix + card]?.done ?? false }
+
+    /// 카드 보유 여부를 바꿉니다. 새로 가진 카드로 조건이 모두 채워진 미션은 달성으로 바꾸고 그 id를 돌려줍니다.
+    @discardableResult
+    public mutating func setCards(_ cards: Set<String>, owned: Bool, in catalog: MissionCatalog, at time: Int64) -> Set<String> {
+        let changed = cards.filter { owns($0) != owned }
+        set(changed.map { Self.cardPrefix + $0 }, done: owned, at: time)
+        guard owned else { return [] }
+        var completed = Set<String>()
+        for card in changed {
+            for mission in catalog.missions(needing: card) where !isDone(mission) && hasAllUnits(mission) {
+                set([mission.id], done: true, at: time)
+                completed.insert(mission.id)
+            }
+        }
+        return completed
+    }
+
+    public func cardStats(_ cards: [String]) -> MissionStats {
+        MissionStats(total: cards.count, done: cards.filter(owns).count)
+    }
 }

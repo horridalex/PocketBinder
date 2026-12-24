@@ -3,19 +3,22 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// 앱의 탭: 미션 목록과 달성률.
+/// 앱의 탭: 미션 목록, 도감, 달성률.
 struct RootView: View {
     @EnvironmentObject private var store: MissionStore
     @State private var tab = Tab.missions
     @State private var query = MissionQuery()
 
-    enum Tab: Hashable { case missions, stats }
+    enum Tab: Hashable { case missions, dex, stats }
 
     var body: some View {
         TabView(selection: $tab) {
             MissionsView(query: $query)
                 .tabItem { Label("미션", systemImage: "checklist") }
                 .tag(Tab.missions)
+            DexView()
+                .tabItem { Label("도감", systemImage: "square.grid.3x3.fill") }
+                .tag(Tab.dex)
             StatsView { set in
                 query.set = set
                 tab = .missions
