@@ -14,6 +14,15 @@
       "appPermissions": {},
       "versions": [
         {
+          "version": "3.11",
+          "build": "20",
+          "date": "2026-12-24T06:54:45Z",
+          "size": 4256418,
+          "downloadURL": "https://github.com/horridalex/PocketBinder/releases/download/v3.11/PocketBinder-3.11-unsigned.ipa",
+          "localizedDescription": "‘도감’ 탭을 추가했습니다. A1부터 C2까지 모든 카드를 확장팩별로 보고 나오는 팩·타입·희귀도·보유 여부로 거르거나 이름·번호로 찾을 수 있습니다. 카드를 누르면 나오는 팩과 필요한 미션이 나옵니다. 보유한 카드를 체크하면 수집률이 나오고 미션 조건에도 자동으로 반영되며, 기기 간에 동기화됩니다. 카드 이미지는 작게 줄여 저장하고 200MB를 넘으면 오래 안 본 것부터 지웁니다. 예전에 저장된 큰 이미지는 업데이트할 때 정리합니다. 되돌리기는 마지막 작업이 바꾼 항목만 되돌리도록 고쳤습니다.\n",
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "3.10",
           "build": "19",
           "date": "2026-12-19T07:27:44Z",
@@ -149,10 +158,10 @@
           "minOSVersion": "16.0"
         }
       ],
-      "version": "3.10",
-      "versionDate": "2026-12-19T07:27:44Z",
-      "size": 4070706,
-      "downloadURL": "https://github.com/horridalex/PocketBinder/releases/download/v3.10/PocketBinder-3.10-unsigned.ipa"
+      "version": "3.11",
+      "versionDate": "2026-12-24T06:54:45Z",
+      "size": 4256418,
+      "downloadURL": "https://github.com/horridalex/PocketBinder/releases/download/v3.11/PocketBinder-3.11-unsigned.ipa"
     }
   ]
 }
