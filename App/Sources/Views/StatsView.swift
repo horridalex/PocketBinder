@@ -154,13 +154,7 @@ struct SetPickerSheet: View {
 
     @State private var path: [String] = []
 
-    private var allSeries: [SetSeries] {
-        guard countsCards else { return store.catalog.series }
-        let codes = Set(store.catalog.cardSets.map(\.code))
-        return store.catalog.series
-            .map { SetSeries(title: $0.title, sets: $0.sets.filter { codes.contains($0.code) }) }
-            .filter { !$0.sets.isEmpty }
-    }
+    private var allSeries: [SetSeries] { countsCards ? store.catalog.cardSeries : store.catalog.series }
 
     private func stats(_ sets: [MissionSet]) -> MissionStats {
         if countsCards {

@@ -226,6 +226,7 @@ final class BundledMissionsTests: XCTestCase {
         XCTAssertEqual(catalog.cardIDs(in: "A1").last, "A1-286")
         XCTAssertFalse(catalog.cardSets.contains { ["B", "MS"].contains($0.code) })
         XCTAssertGreaterThan(catalog.cardIDs(in: nil).count, 4400)
+        XCTAssertEqual(catalog.cardSeries.map(\.title), ["A 시리즈", "B 시리즈", "C 시리즈", "특별 팩"])
         XCTAssertTrue(catalog.cardSets.allSatisfy { ($0.size ?? 0) > 0 })
         for id in catalog.cardIDs(in: nil) {
             let card = try XCTUnwrap(catalog.card(id))

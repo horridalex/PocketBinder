@@ -323,7 +323,12 @@ public struct MissionCatalog: Sendable {
     public func setName(_ code: String) -> String { setNames[code] ?? code }
 
     /// 확장팩을 시리즈별로 묶습니다. 시리즈 순서는 목록에 처음 나오는 순서이고 특별 팩은 맨 뒤입니다.
-    public var series: [SetSeries] {
+    public var series: [SetSeries] { Self.group(sets) }
+
+    /// 카드 목록이 있는 확장팩만 시리즈별로 묶습니다 (도감용).
+    public var cardSeries: [SetSeries] { Self.group(cardSets) }
+
+    private static func group(_ sets: [MissionSet]) -> [SetSeries] {
         var order: [String] = []
         var grouped: [String: [MissionSet]] = [:]
         for set in sets {
