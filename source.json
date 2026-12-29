@@ -14,6 +14,15 @@
       "appPermissions": {},
       "versions": [
         {
+          "version": "3.12",
+          "build": "21",
+          "date": "2026-12-29T16:41:58Z",
+          "size": 4259878,
+          "downloadURL": "https://github.com/horridalex/PocketBinder/releases/download/v3.12/PocketBinder-3.12-unsigned.ipa",
+          "localizedDescription": "미션이나 카드를 하나만 체크하거나 해제해도 아래에 이름과 ‘되돌리기’ 버튼이 잠깐 나옵니다. 미달성 필터를 켜 둔 상태에서 잘못 눌러 목록에서 사라져도 무엇을 눌렀는지 보고 바로 되돌릴 수 있습니다.\n",
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "3.11",
           "build": "20",
           "date": "2026-12-24T06:54:45Z",
@@ -158,10 +167,10 @@
           "minOSVersion": "16.0"
         }
       ],
-      "version": "3.11",
-      "versionDate": "2026-12-24T06:54:45Z",
-      "size": 4256418,
-      "downloadURL": "https://github.com/horridalex/PocketBinder/releases/download/v3.11/PocketBinder-3.11-unsigned.ipa"
+      "version": "3.12",
+      "versionDate": "2026-12-29T16:41:58Z",
+      "size": 4259878,
+      "downloadURL": "https://github.com/horridalex/PocketBinder/releases/download/v3.12/PocketBinder-3.12-unsigned.ipa"
     }
   ]
 }
