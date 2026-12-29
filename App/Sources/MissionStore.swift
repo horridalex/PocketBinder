@@ -33,7 +33,9 @@ final class MissionStore: ObservableObject {
     let catalog: MissionCatalog
     @Published private(set) var loaded = false
     @Published private(set) var sync = SyncState.off
-    @Published var notice: String?
+    @Published var notice: String? { didSet { noticeCanUndo = false } }
+    /// 지금 떠 있는 안내가 방금 한 작업이라 되돌리기 버튼을 붙일지.
+    @Published private(set) var noticeCanUndo = false
     @Published var alert: String?
     @Published var pendingImport: ImportCandidate?
     /// 되돌릴 수 있는 마지막 일괄 작업의 이름.
@@ -121,7 +123,12 @@ final class MissionStore: ObservableObject {
     // MARK: - 편집
 
     func toggle(_ mission: Mission) {
-        edit { $0.set([mission.id], done: !$0.isDone(mission), at: Self.now()) }
+        guard canEdit else { return }
+        let before = progress
+        let done = !before.isDone(mission)
+        edit { $0.set([mission.id], done: done, at: Self.now()) }
+        rememberUndo(since: before, title: done ? "달성 표시" : "달성 해제")
+        notifyUndoable("\(mission.set) ‘\(mission.title)’ 미션을 \(done ? "달성으로 표시했습니다" : "미달성으로 바꿨습니다").")
     }
 
     func has(_ unit: RequirementUnit, in mission: Mission) -> Bool { progress.has(unit, in: mission) }
@@ -138,14 +145,17 @@ final class MissionStore: ObservableObject {
         guard count > 0 else { return }
         var completed = Set<String>()
         edit { completed = $0.setCards(cards, owned: owned, in: catalog, at: Self.now()) }
-        guard count > 1 || !completed.isEmpty else { return }
         rememberUndo(since: before, title: owned ? "보유 표시" : "보유 해제")
-        var text = count > 1 ? "카드 \(count)장을 \(owned ? "보유로 표시했습니다" : "미보유로 바꿨습니다")." : ""
+        var name = "카드 \(count)장"
+        if count == 1, let id = cards.first(where: { before.owns($0) != owned }) {
+            name = "\(CardTile.label(id)) \(catalog.card(id)?.name ?? "")"
+        }
+        var text = "‘\(name)’ \(owned ? "보유로 표시했습니다" : "미보유로 바꿨습니다")."
         if let id = completed.first {
             let title = catalog.missions.first { $0.id == id }?.title ?? ""
-            text += (text.isEmpty ? "" : " ") + (completed.count == 1 ? "‘\(title)’ 미션을 달성했습니다." : "미션 \(completed.count)개를 달성했습니다.")
+            text += " " + (completed.count == 1 ? "‘\(title)’ 미션을 달성했습니다." : "미션 \(completed.count)개를 달성했습니다.")
         }
-        notice = text
+        notifyUndoable(text)
     }
 
     /// 이미 가진 묶음을 체크합니다. 모든 묶음을 모으면 미션도 달성으로 표시합니다.
@@ -167,7 +177,7 @@ final class MissionStore: ObservableObject {
         }
         guard completed else { return }
         rememberUndo(since: before, title: "묶음 체크")
-        notice = "모든 묶음을 모아서 미션을 달성으로 표시했습니다."
+        notifyUndoable("모든 묶음을 모아서 미션을 달성으로 표시했습니다.")
     }
 
     /// 선택한 미션을 한꺼번에 달성(또는 미달성)으로 바꿉니다. 실제로 바뀐 개수를 돌려줍니다.
@@ -179,8 +189,13 @@ final class MissionStore: ObservableObject {
         edit { changed = $0.set(ids, done: done, at: Self.now()) }
         guard !changed.isEmpty else { return 0 }
         rememberUndo(since: before, title: done ? "일괄 달성" : "일괄 해제")
-        notice = done ? "미션 \(changed.count)개를 달성으로 표시했습니다." : "미션 \(changed.count)개의 달성 표시를 지웠습니다."
+        notifyUndoable(done ? "미션 \(changed.count)개를 달성으로 표시했습니다." : "미션 \(changed.count)개의 달성 표시를 지웠습니다.")
         return changed.count
+    }
+
+    private func notifyUndoable(_ text: String) {
+        notice = text
+        noticeCanUndo = undoTitle != nil
     }
 
     private func rememberUndo(since before: MissionProgress, title: String) {
@@ -359,7 +374,7 @@ final class MissionStore: ObservableObject {
             if !merge { progress.set(progress.done.subtracting(candidate.progress.done), done: false, at: now) }
         }
         rememberUndo(since: before, title: "불러오기")
-        notice = merge ? "백업을 합쳤습니다. 새로 달성 표시한 미션 \(candidate.newCount)개." : "백업 내용으로 바꿨습니다."
+        notifyUndoable(merge ? "백업을 합쳤습니다. 새로 달성 표시한 미션 \(candidate.newCount)개." : "백업 내용으로 바꿨습니다.")
     }
 
     /// 오류를 사용자에게 보여 줄 문장으로 바꿉니다.

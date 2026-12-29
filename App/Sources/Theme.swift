@@ -141,7 +141,7 @@ struct SnackbarHost: View {
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
-                    if store.undoTitle != nil {
+                    if store.noticeCanUndo {
                         Button("되돌리기") {
                             Haptics.tap()
                             store.undoLast()
@@ -159,7 +159,7 @@ struct SnackbarHost: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .onTapGesture { store.notice = nil }
                 .task(id: notice) {
-                    try? await Task.sleep(nanoseconds: (store.undoTitle == nil ? 3_500_000_000 : 5_000_000_000))
+                    try? await Task.sleep(nanoseconds: (store.noticeCanUndo ? 6_000_000_000 : 3_500_000_000))
                     if store.notice == notice {
                         withAnimation(.easeInOut(duration: 0.25)) { store.notice = nil }
                     }
