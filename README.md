@@ -12,6 +12,10 @@ Feather의 Sources 탭에서 ＋를 누르고 아래 주소를 추가하세요.
 
 소스를 새로고침한 뒤 앱의 최신 버전을 다운로드하고 본인 인증서로 서명해 설치하세요. 업데이트 전에 백업 사본을 저장하거나 동기화를 켜 두세요. 기존 앱을 삭제하지 말고 같은 번들 ID로 서명하세요.
 
+## 원더픽 계산기
+
+원더픽 탭에 2성 카드 수집 전략 계산기를 넣었습니다. 출시일·목표 확률·에너지·팩별 위시 수를 입력하면 예상 골드와 무료 뽑기 일정, 골드 사용 기준, 위시별 전략 지도를 계산합니다. 뽑기 기록을 입력하면 남은 위시와 에너지가 갱신됩니다. 웹사이트 연결 없이 앱에서 실행되며, 설정·기록은 이 기기에 별도로 저장됩니다(미션/도감 Gist 동기화 및 백업 대상은 아님). 도감의 카드 보유 여부와는 자동 연동되지 않습니다.
+
 ## 데이터 저장
 
 - **이 기기**: 기록은 항상 이 기기에 먼저 저장하고, 날짜별 백업을 앱 안에 최근 14개까지 남깁니다.
@@ -51,7 +55,7 @@ python3 scripts/build_missions.py build      # missions.json
 | `Config/Info.plist`, `project.yml` | 앱 설정과 XcodeGen 프로젝트 정의 |
 | `update.py`, `source.json` | Feather 소스 생성기와 결과물 |
 
-맥에서 직접 빌드하려면 `brew install xcodegen && xcodegen generate` 후 `PocketBinder.xcodeproj`를 여세요. 로직 테스트는 `cd BinderCore && swift test`입니다.
+맥에서 직접 빌드하려면 `brew install xcodegen && xcodegen generate` 후 `PocketBinder.xcodeproj`를 여세요. 로직 테스트는 `cd BinderCore && swift test`입니다. 원더픽 엔진 회귀 테스트는 저장소 루트에서 `node scripts/test_wonderpick.js`로 실행합니다.
 
 ## 배포 방법
 

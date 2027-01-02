@@ -3,13 +3,13 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// 앱의 탭: 미션 목록, 도감, 달성률.
+/// 앱의 탭: 미션 목록, 도감, 달성률, 원더픽.
 struct RootView: View {
     @EnvironmentObject private var store: MissionStore
     @State private var tab = Tab.missions
     @State private var query = MissionQuery()
 
-    enum Tab: Hashable { case missions, dex, stats }
+    enum Tab: Hashable { case missions, dex, stats, wonderPick }
 
     var body: some View {
         TabView(selection: $tab) {
@@ -25,6 +25,9 @@ struct RootView: View {
             }
             .tabItem { Label("달성률", systemImage: "chart.bar.fill") }
             .tag(Tab.stats)
+            WonderPickView()
+                .tabItem { Label("원더픽", systemImage: "calculator") }
+                .tag(Tab.wonderPick)
         }
     }
 }
