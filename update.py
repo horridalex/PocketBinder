@@ -1,7 +1,14 @@
 """Build a Feather/AltStore feed from an unsigned Pocket Binder GitHub release."""
 import json, os, plistlib, re, sys, zipfile
+from hashlib import sha256
 from pathlib import Path
 from urllib.parse import quote
+
+def icon_url(repo):
+    # Use the actual iPhone app icon; changing its content invalidates cached URLs.
+    icon_path = Path('App/Icons/App60@3x.png')
+    digest = sha256((Path(__file__).resolve().parent / icon_path).read_bytes()).hexdigest()[:12]
+    return f'https://raw.githubusercontent.com/{repo}/main/{quote(icon_path.as_posix())}?v={digest}'
 
 def generate(repo, release, ipa, previous):
     assets = [a for a in release['assets'] if a['name'].lower().endswith('.ipa')]
@@ -29,7 +36,7 @@ def generate(repo, release, ipa, previous):
     if release['tag_name'] not in ('v'+ver,ver):
         raise ValueError('Tag must match the app version, e.g. v'+ver)
     root='https://github.com/'+repo
-    icon='https://raw.githubusercontent.com/'+repo+'/main/icon.png'
+    icon=icon_url(repo)
     url=asset['browser_download_url']
     if not url.startswith(root+'/releases/download/'+quote(release['tag_name'],safe='')+'/'):
         raise ValueError('Unexpected download address')

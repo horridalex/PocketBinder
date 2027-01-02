@@ -2,13 +2,13 @@
   "name": "포켓 바인더",
   "identifier": "horridalex.pocketbinder.feather",
   "website": "https://github.com/horridalex/PocketBinder",
-  "iconURL": "https://raw.githubusercontent.com/horridalex/PocketBinder/main/icon.png",
+  "iconURL": "https://raw.githubusercontent.com/horridalex/PocketBinder/main/App/Icons/App60%403x.png?v=54672160068c",
   "apps": [
     {
       "name": "포켓 바인더",
       "bundleIdentifier": "app.pocketbinder.personal.k7n84",
       "developerName": "horridalex",
-      "iconURL": "https://raw.githubusercontent.com/horridalex/PocketBinder/main/icon.png",
+      "iconURL": "https://raw.githubusercontent.com/horridalex/PocketBinder/main/App/Icons/App60%403x.png?v=54672160068c",
       "localizedDescription": "TCG Pocket 미션 달성 체크 · 히든 미션 포함 C1까지 · 카드 이미지·보상 아이콘 · iCloud Drive 동기화",
       "tintColor": "5145DC",
       "appPermissions": {},
