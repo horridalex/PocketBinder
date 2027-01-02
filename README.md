@@ -61,9 +61,11 @@ python3 scripts/build_missions.py build      # missions.json
 
 맥 없이 GitHub Actions에서 빌드하고 배포합니다.
 
-1. `project.yml`의 `MARKETING_VERSION`(예: `3.1`)과 `CURRENT_PROJECT_VERSION`(빌드 번호)을 올리고, `release-notes/v3.1.md`에 변경 내용을 적어 main에 반영하세요.
-2. Actions › **Build app** › Run workflow에서 main 브랜치를 고르고 **publish**를 켠 뒤 실행하세요.
-3. 테스트와 빌드가 끝나면 서명 전 IPA로 `v버전` 정식 릴리스가 만들어지고 `source.json`이 갱신됩니다.
+1. `project.yml`의 `MARKETING_VERSION`(예: `3.14`)과 `CURRENT_PROJECT_VERSION`(빌드 번호)을 올리고, `release-notes/v3.14.md`에 변경 내용을 적어 main에 반영하세요.
+2. main에 푸시하면 테스트와 빌드가 실행됩니다. 현재 정식 릴리스보다 높은 버전이면 검증한 서명 전 IPA로 정식 릴리스를 게시하고 `source.json`을 자동 갱신합니다.
+3. 기존 버전, 다른 브랜치, PR은 새 릴리스를 만들지 않습니다. 기존 릴리스나 태그는 덮어쓰지 않습니다. 릴리스는 성공했지만 Feather 갱신이 실패했다면 다음 main 빌드에서 재시도합니다.
+
+수동 배포도 유지합니다. Actions › **Build app** › Run workflow에서 main을 선택하고 **publish**를 켜세요. 이미 게시한 버전이면 다시 게시하지 않고 Feather 소스만 갱신합니다.
 
 모든 푸시에서 테스트와 빌드가 실행되고, 서명 전 IPA는 실행 결과의 Artifacts에서 내려받을 수 있습니다. IPA는 게시 전에 `update.py`와 같은 기준(번들 ID, 버전, 서명·개인 데이터 미포함)으로 검사합니다.
 

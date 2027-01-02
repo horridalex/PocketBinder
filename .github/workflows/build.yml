@@ -13,7 +13,8 @@ permissions:
   contents: read
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  # 배포 또는 Feather 갱신 중인 main 실행을 후속 푸시로 취소하지 않습니다.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   # arm64 macOS 러너가 붐벼 작업을 받지 못하는 일이 잦아 Intel 러너를 씁니다.
   test:
@@ -24,6 +25,8 @@ jobs:
       - name: Test BinderCore
         working-directory: BinderCore
         run: swift test
+      - name: Test release plan
+        run: python3 -m unittest discover -s scripts -p test_release_plan.py
 
   app:
     runs-on: macos-15-intel
@@ -66,32 +69,68 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))
     needs: [test, app]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      refresh: ${{ steps.release.outputs.refresh }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: PocketBinder-${{ needs.app.outputs.version }}-unsigned
-      - name: Create release
+      - name: Check release plan
+        id: plan
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.app.outputs.version }}
         run: |
           set -euo pipefail
-          notes="release-notes/v$VERSION.md"
-          test -s "$notes" || { echo "::error::$notes 파일에 이번 버전의 변경 내용을 적어 주세요."; exit 1; }
-          if gh release view "v$VERSION" >/dev/null 2>&1; then
-            echo "::error::v$VERSION 릴리스가 이미 있습니다. project.yml의 MARKETING_VERSION과 CURRENT_PROJECT_VERSION을 올려 주세요."; exit 1
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          manual=()
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then manual=(--manual); fi
+          plan=$(python3 scripts/release_plan.py "$VERSION" "$latest" "${manual[@]}")
+          echo "action=$plan" >> "$GITHUB_OUTPUT"
+          echo "Version $VERSION, latest $latest: $plan"
+      - uses: actions/download-artifact@v4
+        if: steps.plan.outputs.action == 'publish'
+        with:
+          name: PocketBinder-${{ needs.app.outputs.version }}-unsigned
+      - name: Publish release or refresh feed
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.app.outputs.version }}
+          PLAN: ${{ steps.plan.outputs.action }}
+        run: |
+          set -euo pipefail
+          if [ "$PLAN" = skip ]; then
+            echo "refresh=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
-          gh release create "v$VERSION" "PocketBinder-$VERSION-unsigned.ipa" \
-            --target "$GITHUB_SHA" --title "포켓 바인더 $VERSION" --notes-file "$notes" --latest
+          if [ "$PLAN" = publish ]; then
+            notes="release-notes/v$VERSION.md"
+            test -s "$notes" || { echo "::error::$notes 파일에 이번 버전의 변경 내용을 적어 주세요."; exit 1; }
+            # 기존 릴리스(초안 포함)나 태그를 덮어쓰지 않습니다. API 오류도 배포를 중단합니다.
+            gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+            existing=$(jq -s --arg tag "v$VERSION" 'any(.[][]; .tag_name == $tag)' "$RUNNER_TEMP/releases.json")
+            if [ "$existing" = true ]; then
+              echo "::error::v$VERSION 릴리스가 이미 있습니다. 기존 릴리스를 교체하지 않습니다."
+              exit 1
+            fi
+            gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$VERSION" > "$RUNNER_TEMP/tags.json"
+            existing=$(jq -s --arg tag "refs/tags/v$VERSION" 'any(.[][]; .ref == $tag)' "$RUNNER_TEMP/tags.json")
+            if [ "$existing" = true ]; then
+              echo "::error::v$VERSION 태그가 이미 있습니다. 기존 태그를 재사용하지 않습니다."
+              exit 1
+            fi
+            gh release create "v$VERSION" "PocketBinder-$VERSION-unsigned.ipa" \
+              --target "$GITHUB_SHA" --title "포켓 바인더 $VERSION" --notes-file "$notes" --latest
+          fi
+          echo "refresh=true" >> "$GITHUB_OUTPUT"
 
   feed:
     needs: publish
+    if: needs.publish.outputs.refresh == 'true'
     permissions:
       contents: write
     uses: ./.github/workflows/feather.yml
