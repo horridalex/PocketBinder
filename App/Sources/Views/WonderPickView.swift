@@ -43,7 +43,7 @@ private struct WonderPickWebView: UIViewRepresentable {
         webView.isOpaque = false
         webView.backgroundColor = .clear
         webView.scrollView.backgroundColor = .clear
-        webView.scrollView.keyboardDismissMode = .interactively
+        webView.scrollView.keyboardDismissMode = .interactive
         webView.allowsBackForwardNavigationGestures = false
         context.coordinator.load(webView)
         return webView
