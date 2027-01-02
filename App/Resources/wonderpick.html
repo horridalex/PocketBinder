@@ -44,7 +44,7 @@ input,select{width:100%;border:1.5px solid var(--line);background:var(--field);p
 label{font-size:14px;font-weight:500;display:block}label input,label select{margin-top:4px;font-weight:400}
 .pk{display:grid;grid-template-columns:1.3fr 1fr 1.9fr 44px;gap:10px;align-items:end;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
 .st{display:flex;gap:6px;margin-top:4px}.st input{margin:0;text-align:center}.st button{flex:0 0 44px;padding:0}
-.pk .x{padding:0}#add{margin-top:14px}.gl{display:block;font-size:14px;font-weight:500}.hm{display:flex;gap:4px;align-items:center;margin-top:4px;font-size:14px;white-space:nowrap}.hm input{padding:0 4px;text-align:center}.hm input:disabled{opacity:.45}#span{margin:12px 0 0;font-weight:700}#E{-webkit-appearance:none;appearance:none;padding:0 8px}
+.pool{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:12px;align-items:center;padding:10px 12px;border-radius:12px;background:var(--field);border:1px solid var(--line)}.pool output{display:block;font-size:14px;color:var(--mute)}.pool output b{display:block;color:var(--ink);font:700 24px/1.25 -apple-system,system-ui,sans-serif}.pk .x{padding:0}#add{margin-top:14px}.gl{display:block;font-size:14px;font-weight:500}.hm{display:flex;gap:4px;align-items:center;margin-top:4px;font-size:14px;white-space:nowrap}.hm input{padding:0 4px;text-align:center}.hm input:disabled{opacity:.45}#span{margin:12px 0 0;font-weight:700}#E{-webkit-appearance:none;appearance:none;padding:0 8px}
 @media(max-width:620px){#top{grid-template-columns:repeat(2,minmax(0,1fr))}.pk{grid-template-columns:minmax(0,1fr) 84px 44px}.pk>:nth-child(3){grid-column:1/-1;grid-row:2}}
 </style>
 <section class="band"><div class="in"><h2>내 상황 입력</h2><p class="mute">처음 숫자는 예시예요. 남은 날은 매일 줄고 에너지는 12시간마다 한 칸씩 자동으로 차요. 게임과 다르면 에너지와 남은 시간을 게임 화면대로 고치세요. 카드를 얻으면 위시 수만 고치세요.</p>
@@ -53,7 +53,7 @@ label{font-size:14px;font-weight:500;display:block}label input,label select{marg
 <label>완성 목표 확률<select id="P"><option value=".7">70%</option><option value=".8">80%</option><option value=".9">90%</option><option value=".95">95%</option><option value=".99">99%</option></select></label>
 <label>지금 에너지<select id="eN"><option value="0">0칸</option><option value="1">1칸</option><option value="2">2칸</option><option value="3">3칸</option><option value="4">4칸</option><option value="5">5칸</option></select></label>
 <div role="group" aria-label="다음 충전까지 남은 시간"><span class="gl">다음 충전까지</span><div class="hm"><input id="rH" type="number" inputmode="numeric" min="0" max="12" aria-label="시간">시간<input id="rM" type="number" inputmode="numeric" min="0" max="59" aria-label="분">분</div></div>
-</div><p id="eInfo" class="mute" aria-live="polite" style="margin:10px 0 0"></p><p id="span" aria-live="polite"></p><div id="packs"></div><button id="add">확장팩 추가</button></div></section>
+</div><p id="eInfo" class="mute" aria-live="polite" style="margin:10px 0 0"></p><p id="span" aria-live="polite"></p><div id="packs"></div><button id="add">확장팩 추가</button><p class="mute" style="margin:10px 0 0">하루 예상 풀은 원더픽을 띄우지 않고 24시간 모았을 때의 값이에요. 위시 1장 이상은 항상 포함돼요. 여러 팩을 모으면 유입량은 위시가 남은 팩에 균등 배분해 계산해요.</p></div></section>
 
 <style>
 #lf{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto;gap:10px;align-items:end;margin:14px 0 8px}#lf button{background:var(--blue);color:#fff;border-color:transparent}
@@ -98,8 +98,8 @@ label{font-size:14px;font-weight:500;display:block}label input,label select{marg
 
 <style>#how{background:var(--how)}#how p,#how li{max-width:46em}.f{font-size:17px;font-weight:500;padding:4px 0 14px;overflow-x:auto}</style>
 <section class="band" id="how"><div class="in"><h2>계산 공식</h2>
-<p><b>1. 원더픽에 위시가 j장 있을 확률.</b> S는 팩의 2성 종류 수, w는 남은 위시 수, G는 풀 속 2성 수예요. 레어팩은 5칸 모두 따로 뽑히고, 칸마다 2성일 확률은 15/28(12월 16일 나온 확장팩의 표시 확률 53.571%)이에요. 그래서 2성 3장, 4장, 5장짜리 풀은 약 58%, 34%, 8% 비율로 섞여요. 카드 칸마다 따로 뽑혀서 같은 카드가 중복될 수 있어요. 위시가 0장인 풀은 추가되지 않아서, 위시가 줄면 하루에 들어오는 풀도 줄어요. 12월 27일 저녁부터 24시간 동안 세어 보니 2성 15장 중 위시가 7장 남았을 때 27개쯤 들어왔어요. 거꾸로 계산하면 위시와 상관없이 2성 3장 이상은 하루 31개쯤이에요. 중복된 위시는 두 칸 모두 당첨 칸으로 셉니다.</p>
-<div class="f">P(j | w) = 0.58 · P₃(j | w) + 0.34 · P₄(j | w) + 0.08 · P₅(j | w)<br>P_G(j | w) = C(G, j) · (w/S)^j · (1−w/S)^(G−j)<br>하루에 들어오는 풀 = 31 · (1 − P(0 | w))</div>
+<p><b>1. 원더픽에 위시가 j장 있을 확률.</b> S는 팩의 2성 종류 수, w는 남은 위시 수, G는 풀 속 2성 카드 수, m은 설정한 최소 2성 장수예요. 레어팩은 5칸 모두 따로 뽑히고, 칸마다 2성일 확률은 15/28(12월 16일 확장팩의 표시 확률 53.571%)이에요. 2성이 m장 이상이고 위시가 1장 이상인 풀만 추가된다고 봐요. 12월 27~28일 실측(2성 15종, 위시 7종, 최소 2성 3장일 때 24시간에 27개)을 바탕으로 전체 유입량을 추정합니다. 같은 카드가 중복될 수 있고, 다른 확장팩도 같은 2성 확률로 추정하므로 실제 유입량과 다를 수 있어요.</p>
+<div class="f">P(G=g) = C(5,g) · (15/28)^g · (13/28)^(5−g)<br>하루 예상 풀 = R · Σ(g=m…5) P(G=g) · (1−(1−w/S)^g)<br>R은 실측으로 추정한 하루 레어팩 후보 수입니다.</div>
 <p><b>2. 뽑았을 때 위시를 얻을 확률</b>은 5장 중 j장이므로 j ÷ 5입니다.</p>
 <p><b>3. 언제 띄울까.</b> 뜬 원더픽은 안 뽑으면 사라지고 띄우는 동안 풀 추가도 멈춰요. 그래서 보통은 에너지 4칸이 차는 날에만 띄우는 게 좋아요. 다만 위시가 많고 골드를 많이 써서라도 모을 때는 매일 띄워 기회를 늘리는 게 나을 수 있어서, 두 방식을 모두 계산해 더 싼 쪽을 고릅니다. 모으는 방식은 이렇게 계산해요. 이틀 동안 풀을 모아 위시가 적은 것부터 지워 35개를 남기고, 각각 10%로 당첨된 것 중 무작위로 4개가 뜬다고 봤어요. 무료 1회는 뜬 것 중 위시가 가장 많은 걸 뽑아요. 못 뜬 풀은 72시간까지 남아요.</p>
 <p><b>4. 골드로 더 뽑을지 말지.</b> d일 남고 위시가 w장, 에너지가 e칸일 때의 최소 기대 비용을 V(d, w, e)라 하면, 위시 j장짜리는 아래 값이 안 뽑고 넘길 때의 V보다 작을 때만 뽑아요.</p>
@@ -112,12 +112,20 @@ label{font-size:14px;font-weight:500;display:block}label input,label select{marg
 <script id="eng">
 /*ENGINE*/
 function C(n,k){if(k<0||k>n)return 0;let r=1;for(let i=1;i<=k;i++)r=r*(n-k+i)/i;return r}
-// 레어팩은 5칸 모두 따로 뽑고, 칸마다 2성일 확률 15/28(銀海の伝説의 ★2 53.571%). 2성 3장 이상만 풀에 받음
-const STAR=15/28,PG=[3,4,5].map(g=>[g,C(5,g)*STAR**g*(1-STAR)**(5-g)]),SUM=PG.reduce((a,x)=>a+x[1],0),MIX=PG.map(([g,q])=>[g,q/SUM]);
+// 레어팩은 5칸 모두 따로 뽑고, 칸마다 2성일 확률 15/28(銀海の伝説의 ★2 53.571%). 설정한 최소 2성 장수 이상만 풀에 받음
+const STAR=15/28,PG=[1,2,3,4,5].map(g=>[g,C(5,g)*STAR**g*(1-STAR)**(5-g)]);
+const minStars=m=>[1,2,3,4,5].includes(+m)?+m:3;
+const rates=Array.from({length:6},(_,m)=>PG.filter(([g])=>g>=m).reduce((a,x)=>a+x[1],0));
+const mixes=Array.from({length:6},(_,m)=>PG.filter(([g])=>g>=m).map(([g,q])=>[g,q/rates[m]]));
+const SUM=rates[3];
+function sampleStars(u,m){for(const [g,q] of mixes[m]){if(u<q)return g;u-=q}return 5}
 // a[j] = 거르기 전 풀에 위시가 j장 있을 확률. a[0]은 풀에 추가되지 않는 비율이라 위시가 줄면 풀도 줄어듦
-function dist(S,w){const p=w/S,a=[0,0,0,0,0,0];for(const[G,q]of MIX)for(let j=0;j<=G;j++)a[j]+=q*C(G,j)*p**j*(1-p)**(G-j);return a}
+function dist(S,w,min=3,base=min){const p=w/S,a=[0,0,0,0,0,0];for(const[G,q]of mixes[base]){if(G<min){a[0]+=q;continue}for(let j=0;j<=G;j++)a[j]+=q*C(G,j)*p**j*(1-p)**(G-j)}return a}
 // 위시 조건을 걸기 전 하루 풀 수. 실측(12/27 20시~12/28 20시): 2성 15장 중 위시 7장일 때 24시간에 27개 → 약 31개
 const RAW=27/(1-dist(15,7)[0]);
+const dailyPool=(S,w,min=3)=>w?RAW*rates[minStars(min)]/SUM*(1-dist(S,w,minStars(min))[0]):0;
+function poolParams(s){const active=s.packs.filter(p=>p.w),base=active.length?Math.min(...active.map(p=>minStars(p.min))):3;return {...s,base,M:s.M*rates[base]/SUM}}
+
 // 에너지: 최대 5칸, 하루 2칸 충전, 뽑기 1회에 4칸. 모자란 칸은 1칸에 6골드
 const COST=[24,18,12,6,0,0],AFTER=[0,0,0,0,0,1];
 // 띄우기 직전 정리: 풀 n개 중 위시 많은 순으로 K개만 남길 때, 위시 j장 풀이 남을 비율
@@ -127,7 +135,7 @@ function trim(ps,n,K){const o=[0,0,0,0,0,0];let left=K;for(let j=5;j>0;j--){cons
 function policy(p,s,lam){
   const W=p.w,nl=Math.max(1,s.packs.filter(x=>x.w).length),X=W*6+6,O=[];
   // 많은 순 1~3번째 원더픽의 위시 수 분포(뜨는 수는 푸아송 근사)
-  for(let w=0;w<=W;w++){const a=dist(p.S,w),B=s.daily?s.M:2*s.M,k=trim([a],B,s.K),T=[0,0,0,0,0,0,0];for(let j=5;j>0;j--)T[j]=T[j+1]+B*s.A/nl*a[j]*k[j];
+  for(let w=0;w<=W;w++){const a=dist(p.S,w,minStars(p.min),s.base),B=s.daily?s.M:2*s.M,k=trim([a],B,s.K),T=[0,0,0,0,0,0,0];for(let j=5;j>0;j--)T[j]=T[j+1]+B*s.A/nl*a[j]*k[j];
     const F=T.map(x=>[Math.exp(-x),Math.exp(-x)*(1+x),Math.exp(-x)*(1+x+x*x/2)]);O.push([0,1,2].map(i=>[1,2,3,4,5].reduce((q,j)=>(q[j]=F[j+1][i]-F[j][i],q),[w?F[1][i]:1,0,0,0,0,0])))}
   let V=new Float64Array(X);for(let w=0;w<=W;w++)V.fill(lam*w,w*6,w*6+6);const m=[new Uint8Array(X)];
   for(let d=1;d<=s.D;d++){const N=new Float64Array(X),r=new Uint8Array(X);for(let w=0;w<=W;w++)for(let e=0;e<6;e++)N[w*6+e]=V[w*6+(d>1?Math.min(5,e+2):e)];
@@ -141,11 +149,11 @@ function policy(p,s,lam){
 const rng=a=>()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
 // 모의실험: 이틀 모으기 → 위시 적은 풀을 지워 K개로 → 띄우면 당첨된 것 중 무작위 B개 → 뽑기 → 안 뽑은 건 사라지고 못 뜬 풀은 H일까지 남음
 function sim(s,ms,runs){
-  const LQ=Math.log(1-s.A),n=s.packs.length,lefts=[],st=s.packs.map(p=>({occ:Array.from({length:s.D+1},()=>new Float64Array(p.w+1)),pk:new Float64Array(p.w+1),left:0,p1:0,h1:0,day:new Float64Array(s.D+1)})),pre=s.e>3?1:0,ds=s.packs.map(p=>Array.from({length:p.w+1},(_,w)=>dist(p.S,w)));let picks=0,gold=0,frees=0;
+  const LQ=Math.log(1-s.A),n=s.packs.length,lefts=[],st=s.packs.map(p=>({occ:Array.from({length:s.D+1},()=>new Float64Array(p.w+1)),pk:new Float64Array(p.w+1),left:0,p1:0,h1:0,day:new Float64Array(s.D+1)})),pre=s.e>3?1:0,ds=s.packs.map(p=>Array.from({length:p.w+1},(_,w)=>dist(p.S,w,minStars(p.min),s.base)));let picks=0,gold=0,frees=0;
   for(let z=0;z<runs;z++){const ra=rng(z*7919+11),rp=rng(z*104729+5),w=s.packs.map(p=>p.w),have=s.packs.map(p=>{const h=new Uint8Array(p.S);h.fill(1,p.w);return h});let q=[],k=0,e=s.e,days=0;
     const cnt=x=>{let j=0;for(const c of x.c)if(!have[x.i][c])j++;return j};
     for(let d=s.D+pre;d>0;d--){days++;
-      for(let v=Math.floor(Math.log(1-ra())/LQ),N=Math.floor(s.M)+(ra()<s.M%1);v<N;v+=1+Math.floor(Math.log(1-ra())/LQ)){const live=w.flatMap((x,i)=>x?[i]:[]);if(!live.length)break;const i=live[Math.floor(ra()*live.length)],S=s.packs[i].S,u=ra(),c=[];for(let g=u<MIX[0][1]?3:u<MIX[0][1]+MIX[1][1]?4:5;g>0;g--)c.push(Math.floor(ra()*S));if(c.some(x=>!have[i][x]))q.push({i,c,d})}
+      for(let v=Math.floor(Math.log(1-ra())/LQ),N=Math.floor(s.M)+(ra()<s.M%1);v<N;v+=1+Math.floor(Math.log(1-ra())/LQ)){const live=w.flatMap((x,i)=>x?[i]:[]);if(!live.length)break;const i=live[Math.floor(ra()*live.length)],S=s.packs[i].S,u=ra(),c=[],stars=sampleStars(u,s.base);if(stars<minStars(s.packs[i].min))continue;for(let g=stars;g>0;g--)c.push(Math.floor(ra()*S));if(c.some(x=>!have[i][x]))q.push({i,c,d})}
       if(d>s.D)continue;
       const day=w.slice();for(let i=0;i<n;i++)st[i].occ[d][w[i]]++;
       if(e>3||d==1||s.daily){const lv=w.flatMap((x,i)=>x?[ds[i][x]]:[]);if(!lv.length){e=Math.min(5,e+2);continue}
@@ -162,6 +170,7 @@ function sim(s,ms,runs){
     return{r:st,picks:picks/runs,free:frees/runs,gold:gold/runs,lefts,left:lefts.reduce((a,x)=>a+x,0)/runs}}
 // 벌점 λ를 바꿔 가며 전략을 훑고, "L장까지 남김" 목표마다 가장 싼 전략을 고른 뒤 효율 구간을 추천
 function solve(s){
+  s=poolParams(s);
   const runs=Math.max(300,Math.min(900,Math.round(27000/s.D))),tot=s.packs.reduce((a,p)=>a+p.w,0),P=(o,L)=>o.lefts.filter(x=>x<=L).length/runs;
   const one=s.packs.map(p=>Array.from({length:s.D+1},()=>new Uint8Array(p.w*6+6).fill(1))),both=[false,true].map(daily=>{const c={...s,daily},pts=[];
     for(let i=0;i<26;i++){const ms=s.packs.map(p=>policy(p,c,20*1.2**i));pts.push({...sim(c,ms,runs),ms,daily})}
@@ -185,15 +194,16 @@ function solve(s){
 </script><script>
 {
 const $=i=>document.getElementById(i),KEY='pocketbinder-wonderpick-v4',esc=x=>String(x).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const def={v:4,E:'',en:5,enT:0,P:.9,sel:0,packs:[{n:'확장팩 A',S:20,w:20}]};let lg=[],done=false,seenE=5,calSel='';
+const def={v:4,E:'',en:5,enT:0,P:.9,sel:0,packs:[{n:'확장팩 A',S:20,w:20,min:3}]};let lg=[],done=false,seenE=5,calSel='';
 let st,R,F,view=0,cur,seen,tm,wk,generation=0;
 const day0=()=>{const d=new Date;return Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())},iso=u=>new Date(u).toISOString().slice(0,10),gap=()=>Math.round((Date.parse(st.E)-day0())/864e5);
 const md=d=>{const x=new Date(Date.parse(st.E)-d*864e5);return x.getUTCMonth()+1+'/'+x.getUTCDate()};
 const int=(v,a,b)=>Math.min(b,Math.max(a,Math.round(+v)||0));
-const clean=()=>({D:int(gap()-(done?1:0),1,180),M:RAW,B:4,A:.1,K:35,e:energy(done&&gap()>1?new Date().setHours(46,0,0,0):Math.max(Date.now(),new Date().setHours(22,0,0,0))),H:3,P:+st.P,packs:st.packs.map(p=>{const S=int(p.S,1,150);return{S,w:int(p.w,0,S)}})});
+const clean=()=>({D:int(gap()-(done?1:0),1,180),M:RAW,B:4,A:.1,K:35,e:energy(done&&gap()>1?new Date().setHours(46,0,0,0):Math.max(Date.now(),new Date().setHours(22,0,0,0))),H:3,P:+st.P,packs:st.packs.map(p=>{const S=int(p.S,1,150);return{S,w:int(p.w,0,S),min:minStars(p.min)}})});
 const chip=m=>`<span class="chip c${m}" style="background:var(--m${m})">${m?m+'장 이상':'건너뛰기'}</span>`;
 const f1=x=>x>=9.95?Math.round(x):(+x.toFixed(1)),pc=x=>x>.995?'99% 이상':x<.005?'1% 미만':Math.round(x*100)+'%';
-function rows(){$('packs').innerHTML=st.packs.map((p,i)=>`<div class="pk"><label>팩 이름<input id="n${i}" data-i="${i}" data-k="n" value="${esc(p.n)}" maxlength="20"></label><label>2성 개수<input id="s${i}" data-i="${i}" data-k="S" type="number" inputmode="numeric" min="1" max="150" value="${esc(p.S)}"></label><div><label for="w${i}">남은 위시(미보유 2성)</label><div class="st"><button data-d="-1" data-i="${i}" aria-label="위시 1장 줄이기">−</button><input id="w${i}" data-i="${i}" data-k="w" type="number" inputmode="numeric" min="0" max="150" value="${esc(p.w)}"><button data-d="1" data-i="${i}" aria-label="위시 1장 늘리기">+</button></div></div>${st.packs.length>1?`<button class="x" data-x="${i}" aria-label="이 팩 삭제">✕</button>`:'<span></span>'}</div>`).join('');$('add').hidden=st.packs.length>=5}
+function rows(){$('packs').innerHTML=st.packs.map((p,i)=>`<div class="pk"><label>팩 이름<input id="n${i}" data-i="${i}" data-k="n" value="${esc(p.n)}" maxlength="20"></label><label>2성 개수<input id="s${i}" data-i="${i}" data-k="S" type="number" inputmode="numeric" min="1" max="150" value="${esc(p.S)}"></label><div><label for="w${i}">남은 위시(미보유 2성)</label><div class="st"><button data-d="-1" data-i="${i}" aria-label="위시 1장 줄이기">−</button><input id="w${i}" data-i="${i}" data-k="w" type="number" inputmode="numeric" min="0" max="150" value="${esc(p.w)}"><button data-d="1" data-i="${i}" aria-label="위시 1장 늘리기">+</button></div></div>${st.packs.length>1?`<button class="x" data-x="${i}" aria-label="이 팩 삭제">✕</button>`:'<span></span>'}<div class="pool"><label>최소 2성 장수<select data-i="${i}" data-k="min" aria-label="최소 2성 장수">${[1,2,3,4,5].map(g=>`<option value="${g}" ${g===minStars(p.min)?'selected':''}>${g}장 이상</option>`).join('')}</select></label><output id="pool${i}" aria-live="polite"></output></div></div>`).join('');$('add').hidden=st.packs.length>=5;updatePoolRates()}
+function updatePoolRates(){const packs=st.packs.map(p=>{const S=int(p.S,1,150);return{S,w:int(p.w,0,S),min:minStars(p.min)}}),n=Math.max(1,packs.filter(p=>p.w).length);packs.forEach((p,i)=>{const o=$('pool'+i);if(o)o.innerHTML=`하루 예상 풀 (위시 1장 이상)<b>${st.packs[i].S===''||st.packs[i].w===''?'—':(dailyPool(p.S,p.w,p.min)/n).toFixed(1)+'개'}</b>`})}
 const H12=432e5,energy=(t=Date.now())=>Math.max(0,Math.min(5,st.en+Math.floor(Math.max(0,t-st.enT)/H12)));
 const hm=t=>{const x=new Date(t);return`${x.getMonth()+1}/${x.getDate()} ${x.getHours()}:${String(x.getMinutes()).padStart(2,'0')}`},at=n=>st.enT+(n-st.en)*H12;
 // 화면의 에너지 칸 수와 남은 시간 갱신
@@ -201,7 +211,7 @@ function tick(){const e=energy(),full=e>4,left=full?0:Math.max(0,Math.ceil((at(e
   if(a!='eN')$('eN').value=e;if(a!='rH'&&a!='rM'){$('rH').value=full?'':Math.floor(left/60);$('rM').value=full?'':left%60}$('rH').disabled=$('rM').disabled=full;
   $('eInfo').textContent=full?'에너지가 가득 차서 충전이 멈춰 있어요. 지금 뽑아야 다시 차기 시작해요.':e>3?`지금 무료로 뽑을 수 있어요. ${hm(at(5))}에 가득 차니 그 전에 뽑으세요.`:`${hm(at(4))}에 4칸이 차서 무료로 뽑을 수 있고, ${hm(at(5))}에 가득 차요.`;return e}
 const today=()=>iso(day0()),mine=()=>lg.filter(x=>st.packs.some(p=>p.id==x.pid));
-function calc(){const token=++generation;clearTimeout(tm);wk?.terminate();wk=null;done=mine().some(x=>x.d==today());seenE=tick();logs();st.sel=Math.min(st.sel,st.packs.length-1);const g=gap();$('span').textContent=!(g>=1)?'출시일은 내일 이후 날짜로 넣어 주세요. 아래 결과는 바뀌지 않았어요.':g>180?'180일 이내의 날짜로 넣어 주세요. 아래 결과는 바뀌지 않았어요.':done&&g>1?`오늘은 기록 완료. 내일(${md(g-1)})부터 출시 전날(${md(1)})까지 ${g-1}일 계획`:`계획 기간: 오늘(${md(g)})부터 출시 전날(${md(1)})까지 ${g}일`;if(!(g>=1&&g<=180)){document.body.style.cursor='';$('sum').style.opacity=1;if(!R){$('span').textContent='저장된 출시일이 지났어요. 다음 확장팩 출시일을 새로 넣어 주세요.';$('rule').textContent='새 출시일을 넣어 주세요'}return}seen=day0();document.body.style.cursor='progress';$('sum').style.opacity=.5;tm=setTimeout(()=>{const c=clean(),done=x=>{if(token!==generation)return;cur=c;F=x;view=x.rec;R=x.opts[view];document.body.style.cursor='';$('sum').style.opacity=1;show()};try{const url=URL.createObjectURL(new Blob([$('eng').textContent+';onmessage=e=>postMessage(solve(e.data))'],{type:'application/javascript'}));try{wk=new Worker(url)}finally{URL.revokeObjectURL(url)}const worker=wk;worker.onmessage=e=>{worker.terminate();if(wk===worker)wk=null;done(e.data)};worker.onerror=()=>{worker.terminate();if(wk===worker)wk=null;if(token===generation)done(solve(c))};worker.postMessage(c)}catch(e){done(solve(c))}},R?220:0)}
+function calc(){updatePoolRates();const token=++generation;clearTimeout(tm);wk?.terminate();wk=null;done=mine().some(x=>x.d==today());seenE=tick();logs();st.sel=Math.min(st.sel,st.packs.length-1);const g=gap();$('span').textContent=!(g>=1)?'출시일은 내일 이후 날짜로 넣어 주세요. 아래 결과는 바뀌지 않았어요.':g>180?'180일 이내의 날짜로 넣어 주세요. 아래 결과는 바뀌지 않았어요.':done&&g>1?`오늘은 기록 완료. 내일(${md(g-1)})부터 출시 전날(${md(1)})까지 ${g-1}일 계획`:`계획 기간: 오늘(${md(g)})부터 출시 전날(${md(1)})까지 ${g}일`;if(!(g>=1&&g<=180)){document.body.style.cursor='';$('sum').style.opacity=1;if(!R){$('span').textContent='저장된 출시일이 지났어요. 다음 확장팩 출시일을 새로 넣어 주세요.';$('rule').textContent='새 출시일을 넣어 주세요'}return}seen=day0();document.body.style.cursor='progress';$('sum').style.opacity=.5;tm=setTimeout(()=>{const c=clean(),done=x=>{if(token!==generation)return;cur=c;F=x;view=x.rec;R=x.opts[view];document.body.style.cursor='';$('sum').style.opacity=1;show()};try{const url=URL.createObjectURL(new Blob([$('eng').textContent+';onmessage=e=>postMessage(solve(e.data))'],{type:'application/javascript'}));try{wk=new Worker(url)}finally{URL.revokeObjectURL(url)}const worker=wk;worker.onmessage=e=>{worker.terminate();if(wk===worker)wk=null;done(e.data)};worker.onerror=()=>{worker.terminate();if(wk===worker)wk=null;if(token===generation)done(solve(c))};worker.postMessage(c)}catch(e){done(solve(c))}},R?220:0)}
 function show(){if(!R||!R.r[st.sel])return;
   const i=st.sel,p=cur.packs[i],r=R.r[i],T=cur.D,m=p.w?r.m[T][p.w*6]:0,later=done&&gap()>1,now=later?'내일은':'오늘은';
   $('tabs').innerHTML=st.packs.length>1?st.packs.map((x,k)=>`<button data-t="${k}" aria-pressed="${k==i}">${esc(x.n||'팩 '+(k+1))}</button>`).join(''):'';
@@ -209,7 +219,7 @@ function show(){if(!R||!R.r[st.sel])return;
   const paid=m?m==1?'골드로 더 뽑는 건 위시가 1장이라도 있으면 돼요.':`골드로 더 뽑는 건 위시 ${m}장 이상일 때만 하세요.`:'골드는 쓰지 마세요.',how='위시가 적은 풀부터 지워 35개쯤 남기고 띄우세요. ';
   $('rule').textContent=!p.w?'이 팩은 다 모았어요':fr?soon?`${when}에 띄워서 무료로 1회 뽑기`:now+' 띄워서 무료로 1회 뽑기':last?now+' 마지막으로 띄우기':dl?now+(m?` 띄워서 위시 ${m}장 이상만 골드로`:' 띄워 보기만 하기'):now+' 띄우지 말고 모으기';
   $('sub').textContent=!p.w?'다 모은 팩은 계산에서 빠져요.':fr?`${how}${st.packs.length>1?'모든 팩에서 ':''}뜬 것 중 위시가 가장 많은 걸 무료로 뽑아요. ${paid} 다 뽑았으면 바로 끄세요.${dl?' 내일도 띄우는 날이에요.':''}`:last?`내일이 출시일이라 더 모을 필요가 없어요. ${paid}`:dl?`지금은 매일 띄우는 게 유리해요. 기준에 맞는 게 없으면 넘기고, 다음 무료 뽑기는 ${when}부터예요.`:`지금 띄우면 안 뽑은 게 사라져요. ${when}에 4칸이 차면 그때 띄우세요.`;
-  $('cards').innerHTML=[0,1,2,3,4].map(k=>k<m?'<div class="w"><b>★★</b>위시</div>':k<4?'<div><b>★★</b>2성</div>':'<div class="n">그 외</div>').map((h,k)=>h.replace('<div','<div style="transform:rotate('+(k-2)*5+'deg) translateY('+(k-2)**2*4+'px)"')).join('');
+  $('cards').innerHTML=[0,1,2,3,4].map(k=>k<m?'<div class="w"><b>★★</b>위시</div>':k<Math.max(p.min,m)?'<div><b>★★</b>2성</div>':'<div class="n">그 외</div>').map((h,k)=>h.replace('<div','<div style="transform:rotate('+(k-2)*5+'deg) translateY('+(k-2)**2*4+'px)"')).join('');
   $('oP').textContent=pc(R.P);$('oK').textContent=f1(R.picks)+'회';$('oG').textContent=Math.round(R.gold).toLocaleString();$('oA').textContent=Math.round(F.allGold).toLocaleString();
   $('lP').textContent=R.L?`위시를 ${R.L}장 이하만 남길 확률`:'기간 안에 전부 완성할 확률';
   const other=R.daily?'모았다가 무료 날에만 띄우면':'매일 띄우면';
@@ -264,7 +274,7 @@ $('lAdd').onclick=()=>{const d=$('lD').value,p=st.packs.find(x=>x.id==$('lPk').v
   const x={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),d,pid:p.id,n:p.n||'팩',k,got:g};lg.push(x);p.w=w-g;if(d==today()){const e=energy();st.enT=e>4?Date.now():st.enT+Math.floor((Date.now()-st.enT)/H12)*H12;st.en=Math.max(0,e-4*k)}$('lK').value=1;$('lG').value=0;no(`${day(Date.parse(d))} 기록을 넣었어요. 남은 위시 ${p.w}장`);rows();edit()};
 $('ll').onclick=e=>{const b=e.target.closest('button');if(!b)return;const x=lg.find(z=>z.id==b.dataset.del);if(!x)return;lg=lg.filter(z=>z!=x);const p=st.packs.find(q=>q.id==x.pid);if(p)p.w=int(int(p.w,0,150)+x.got,0,int(p.S,1,150));$('lMsg').textContent='기록을 지우고 남은 위시를 되돌렸어요. 지금 에너지는 게임과 맞는지 확인하세요.';rows();edit()};
 $('cal').onclick=e=>{const b=e.target.closest('button');if(b){calSel=calSel==b.dataset.c?'':b.dataset.c;cal()}};
-function fill(){if(!st.enT){st.enT=Date.now();st.en=int(st.en,0,5)}st.packs.forEach((p,i)=>p.id=p.id||'p'+i+'_'+p.n);for(const k of['E','P'])$(k).value=String(st[k]).replace(/^0\./,k=='P'?'.':'0.');rows()}
+function fill(){if(!st.enT){st.enT=Date.now();st.en=int(st.en,0,5)}st.packs.forEach((p,i)=>{p.id=p.id||'p'+i+'_'+p.n;p.min=minStars(p.min)});for(const k of['E','P'])$(k).value=String(st[k]).replace(/^0\./,k=='P'?'.':'0.');rows()}
 function read(d,w){const m=w?R.r[st.sel].m[d][w*6]:0;$('read').textContent=w?`${md(d)}, 위시 ${w}장: ${m?m==1?'1장이라도 있으면 뽑기':m+'장 이상일 때 뽑기':'건너뛰기'}`:''}
 const L=34,B=40;
 function draw(){if(!R||!R.r[st.sel])return;const e=$('map'),X=e.clientWidth,Y=e.clientHeight,p=cur.packs[st.sel],r=R.r[st.sel],D=cur.D,W=p.w;if(!W||!X){e.innerHTML='';return}
@@ -277,9 +287,9 @@ function draw(){if(!R||!R.r[st.sel])return;const e=$('map'),X=e.clientWidth,Y=e.
   h+=`<text x="${X-6}" y="${Y-4}" text-anchor="end">가로: 날짜, 세로: 남은 위시</text>`;e.innerHTML=h;
   e.onpointerdown=e.onpointermove=v=>{const b=e.getBoundingClientRect();read(int(D-Math.floor((v.clientX-b.left-L)/cw),1,D),int(W-Math.floor((v.clientY-b.top-8)/ch),1,W))}}
 for(const k of['E','P'])$(k).addEventListener('input',e=>{st[k]=e.target.value;if(e.target.value!=='')edit()});
-$('packs').addEventListener('input',e=>{const{i,k}=e.target.dataset;st.packs[i][k]=e.target.value;if(e.target.value!==''||k=='n')edit()});
+$('packs').addEventListener('input',e=>{const{i,k}=e.target.dataset;st.packs[i][k]=e.target.value;if(e.target.value!==''||k=='n')edit();else updatePoolRates()});
 $('packs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.x){st.packs.splice(+b.dataset.x,1);rows()}else{const p=st.packs[b.dataset.i];p.w=int(int(p.w,0,150)+ +b.dataset.d,0,int(p.S,1,150));$('w'+b.dataset.i).value=p.w;st.sel=+b.dataset.i}edit()});
-$('add').onclick=()=>{st.packs.push({id:Date.now().toString(36),n:'확장팩 '+'ABCDEFGH'[st.packs.length],S:20,w:20});rows();edit()};
+$('add').onclick=()=>{st.packs.push({id:Date.now().toString(36),n:'확장팩 '+'ABCDEFGH'[st.packs.length],S:20,w:20,min:3});rows();edit()};
 $('opt').onclick=e=>{const b=e.target.closest('button');if(b){view=+b.dataset.o;R=F.opts[view];show()}};
 $('tabs').onclick=e=>{const b=e.target.closest('button');if(b){st.sel=+b.dataset.t;show()}};
 const start=()=>{
