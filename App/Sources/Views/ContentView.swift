@@ -26,7 +26,7 @@ struct RootView: View {
             .tabItem { Label("달성률", systemImage: "chart.bar.fill") }
             .tag(Tab.stats)
             WonderPickView()
-                .tabItem { Label("원더픽", systemImage: "calculator") }
+                .tabItem { Label("원더픽", systemImage: "sparkles") }
                 .tag(Tab.wonderPick)
         }
     }
